@@ -28,6 +28,7 @@
         "test": "vitest run",
         "test:watch": "vitest",
         "test:coverage": "vitest run --coverage",
+        "test:ui": "pnpm --filter @yo/ui test",
         "test:ci": "pnpm sync:check && pnpm build && pnpm ts:typecheck && pnpm check && pnpm check:architecture && pnpm test:coverage",
         "sync:toolchain": "freestyle-sync-toolchain --write",
         "sync:check": "freestyle-sync-toolchain --check",
