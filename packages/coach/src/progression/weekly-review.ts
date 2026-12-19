@@ -870,10 +870,29 @@ export class WeeklyReviewComposer {
                     const to = next(id)
                     if (to && !pieces.includes(to)) pieces.push(to)
                 }
-                for (const r of resumed)
-                    if (r.days.includes(day) && !pieces.includes(r.piece.id))
-                        pieces.push(r.piece.id)
                 days[day] = pieces
+            }
+            // An exercise back from a pain pause follows the current schedule (found by
+            // the e2e journeys): its former days where they are still training days,
+            // then the schedule's other days, as often as it was trained before — never
+            // a day the schedule no longer has. With nothing else left to train, its
+            // former days stand.
+            const training = WEEKDAYS.filter((d) => days[d].length > 0)
+            for (const r of resumed) {
+                const onSchedule =
+                    training.length === 0
+                        ? Weekdays.normalize(r.days)
+                        : Weekdays.normalize(
+                              [
+                                  ...training.filter((d) => r.days.includes(d)),
+                                  ...training.filter(
+                                      (d) => !r.days.includes(d)
+                                  ),
+                              ].slice(0, Math.max(1, r.days.length))
+                          )
+                for (const day of onSchedule)
+                    if (!days[day].includes(r.piece.id))
+                        days[day] = [...days[day], r.piece.id]
             }
         }
         if (added.length > 0) {
