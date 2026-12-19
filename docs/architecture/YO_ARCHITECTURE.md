@@ -235,7 +235,9 @@ HysteresisRepCounter (+ RepGate, VisibilityGate) → RepEvent`, with
   near threshold with the rest noise σ. Below 3.2 σ (a 10 cm box on a noisy camera)
   rest noise would cross the threshold — missed idle stops, invented reps — so the set
   emits `unreliable` and falls back to tap counting with the same voice notice as the
-  10 Hz gate (`countedBy: 'manual'`). The app never counts silently wrong.
+  10 Hz gate (`countedBy: 'manual'`). Goal: the app never counts silently wrong — not yet
+  met for boxes ≤ 15 cm on noisy cameras (σ ≥ 0.009) without a held ready pose, where
+  trial #4 still measured silent over-counts (M8, open).
 - **Enrollment.** From a reference clip: extract and normalize frames, compute every
   candidate signal, score each by periodicity (normalized autocorrelation peak in the
   plausible rep-period band) × amplitude (robust p95 − p5 relative to the signal's
