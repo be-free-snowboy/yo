@@ -1,5 +1,5 @@
 import { RawStatus } from './raw-frame'
-import type { NativeIssueStatus } from './to-pose-frame'
+import { toPoseFrame, type NativeIssueStatus } from './to-pose-frame'
 
 /**
  * Why the pose camera cannot deliver frames right now. The app shows it and the
@@ -32,5 +32,23 @@ export function issueFromStatus(status: NativeIssueStatus): PoseIssue {
             return 'unsupportedFrame'
         case RawStatus.inferenceFailed:
             return 'inferenceFailed'
+    }
+}
+
+/**
+ * Reads the plugin's `prepare()` answer: `null` when the landmarker is ready, the
+ * issue otherwise. An answer that is not a valid raw result means the plugin is not
+ * the one this package expects.
+ */
+export function readinessFromRaw(raw: unknown): PoseIssue | null {
+    const conversion = toPoseFrame(raw)
+    switch (conversion.kind) {
+        case 'issue':
+            return issueFromStatus(conversion.status)
+        case 'skipped':
+            return null
+        case 'frame':
+        case 'rejected':
+            return 'pluginUnavailable'
     }
 }

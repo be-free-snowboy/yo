@@ -264,3 +264,14 @@ describe('PoseFrameBus — delivery rules', () => {
         ).toThrow('boom')
     })
 })
+
+describe('PoseFrameBus — issues from several reporters', () => {
+    it('clears an issue only for the reporter that raised it', () => {
+        const bus = new PoseFrameBus()
+        bus.reportIssue('modelMissing')
+        bus.clearIssue('permissionDenied')
+        expect(bus.getSnapshot().issue).toBe('modelMissing')
+        bus.clearIssue('modelMissing')
+        expect(bus.getSnapshot().issue).toBeNull()
+    })
+})

@@ -142,6 +142,11 @@ export class PoseFrameBus {
         this.update({ issue })
     }
 
+    /** Clears `issue` only if it is the current one (other reporters keep theirs). */
+    clearIssue(issue: PoseIssue): void {
+        if (this.snapshot.issue === issue) this.update({ issue: null })
+    }
+
     private count(change: Partial<PoseBusStats>): void {
         this.counters = { ...this.counters, ...change }
     }
