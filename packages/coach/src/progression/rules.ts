@@ -1,0 +1,372 @@
+import {
+    Targets,
+    type Exercise,
+    type ExerciseId,
+    type Target,
+} from '@yo/domain'
+import { josa } from '../voice/josa'
+import type { ExerciseWeek, WeekMetrics } from './exercise-week'
+import type { GoalTrend } from './goal-trend'
+import type { ProgressionPolicy } from './policy'
+
+export type ProgressionAction =
+    | 'increase'
+    | 'addSet'
+    | 'switchHarder'
+    | 'hold'
+    | 'decrease'
+    | 'deload'
+    | 'restore'
+    | 'remove'
+    | 'switchEasier'
+
+/** New goal values for the same exercise, or for the variant named by `switchTo`. */
+export interface GoalChange {
+    readonly sets?: number
+    readonly target?: Target
+}
+
+/** The outcome of the rule chain for one exercise. Explainable by construction (inv. 2). */
+export interface ProgressionDecision {
+    readonly exerciseId: ExerciseId
+    readonly ruleId: string
+    readonly action: ProgressionAction
+    readonly change?: GoalChange
+    readonly switchTo?: ExerciseId
+    /** One short sentence shown in the "무엇이 왜 바뀌었는지" screen. */
+    readonly reason: string
+    /** Progression is stopped for this exercise (P3). */
+    readonly stopped?: boolean
+}
+
+export interface RuleContext {
+    readonly week: ExerciseWeek
+    readonly previous: ExerciseWeek | undefined
+    readonly metrics: WeekMetrics
+    readonly previousMetrics: WeekMetrics | undefined
+    readonly trend: GoalTrend
+    /** Plan-level share of planned days actually trained. */
+    readonly adherence: number
+    readonly policy: ProgressionPolicy
+    /** The user's own exercises by id (variants must exist to be proposed). */
+    readonly exerciseById: (id: ExerciseId) => Exercise | undefined
+}
+
+/** One row of the spec's weekly rule table (Chain of Responsibility). */
+export interface ProgressionRule {
+    readonly id: string
+    decide(ctx: RuleContext): ProgressionDecision | undefined
+}
+
+const decision = (
+    ctx: RuleContext,
+    ruleId: string,
+    action: ProgressionAction,
+    reason: string,
+    extra: Partial<ProgressionDecision> = {}
+): ProgressionDecision =>
+    Object.freeze({
+        exerciseId: ctx.week.exercise.id,
+        ruleId,
+        action,
+        reason,
+        ...extra,
+    })
+
+const amountOf = (ctx: RuleContext) => ctx.week.goal.amount
+
+/** Pain red: drop the exercise or swap to the easier variant; progression stops. */
+export const PainRedRule: ProgressionRule = {
+    id: 'pain-red',
+    decide(ctx) {
+        if (ctx.metrics.light !== 'red') return undefined
+        const easierId = ctx.week.exercise.progression.easierVariantId
+        const easier = easierId ? ctx.exerciseById(easierId) : undefined
+        if (easier) {
+            return decision(
+                ctx,
+                this.id,
+                'switchEasier',
+                `통증이 있어서 다음 주는 ${josa(easier.name, '으로/로')} 가볍게 해요.`,
+                { switchTo: easier.id, stopped: true }
+            )
+        }
+        return decision(
+            ctx,
+            this.id,
+            'remove',
+            '통증이 있어서 다음 주는 쉬어요.',
+            { stopped: true }
+        )
+    },
+}
+
+/** Not done at all this week: same goal again, never a cut for a skipped week. */
+export const NotPerformedRule: ProgressionRule = {
+    id: 'not-performed',
+    decide(ctx) {
+        if (ctx.metrics.performedSets > 0) return undefined
+        return decision(
+            ctx,
+            this.id,
+            'hold',
+            '이번 주엔 못 했어요. 같은 목표로 다시 해요.'
+        )
+    },
+}
+
+/** Plan adherence below 60 %: fix the schedule before raising anything. */
+export const ConsistencyGateRule: ProgressionRule = {
+    id: 'consistency-gate',
+    decide(ctx) {
+        if (ctx.adherence >= ctx.policy.consistencyMin) return undefined
+        return decision(
+            ctx,
+            this.id,
+            'hold',
+            '운동한 날이 적어서 목표는 그대로 두고 일정을 먼저 맞춰요.'
+        )
+    },
+}
+
+/** After a recovery week that went well, go back to the goal before it. */
+export const DeloadReturnRule: ProgressionRule = {
+    id: 'deload-return',
+    decide(ctx) {
+        const before = ctx.trend.deloadedFrom(
+            ctx.week.weekStart,
+            ctx.policy.increaseWeeksBeforeDeload
+        )
+        if (!before || ctx.metrics.completion < ctx.policy.holdBelow)
+            return undefined
+        return decision(
+            ctx,
+            this.id,
+            'restore',
+            '회복 주간을 마쳤어요. 이전 목표로 돌아가요.',
+            { change: { sets: before.sets, target: before.target } }
+        )
+    },
+}
+
+/** Three increase weeks in a row: a recovery week at about 65 % of the volume. */
+export const DeloadRule: ProgressionRule = {
+    id: 'deload',
+    decide(ctx) {
+        if (
+            ctx.trend.increaseStreak(ctx.week.weekStart) <
+            ctx.policy.increaseWeeksBeforeDeload
+        )
+            return undefined
+        const { sets } = ctx.week.goal
+        const keep = ctx.policy.deloadKeep
+        // Prefer fewer sets (same movement quality), then a smaller amount.
+        const fewerSets = Math.max(1, Math.round(sets * keep))
+        const change: GoalChange =
+            sets > 1 && fewerSets < sets && fewerSets / sets <= keep + 0.1
+                ? { sets: fewerSets }
+                : {
+                      target: Targets.withAmount(
+                          ctx.week.goal.target,
+                          Math.max(1, Math.round(amountOf(ctx) * keep))
+                      ),
+                  }
+        return decision(ctx, this.id, 'deload', '회복 주간이에요.', { change })
+    },
+}
+
+/** Under 80 % two weeks running on the same goal: −10 %. */
+export const UnderperformRule: ProgressionRule = {
+    id: 'underperform',
+    decide(ctx) {
+        const { holdBelow, underperformCut } = ctx.policy
+        const prev = ctx.previousMetrics
+        if (
+            ctx.metrics.completion >= holdBelow ||
+            !prev ||
+            prev.completion >= holdBelow
+        )
+            return undefined
+        if (!ctx.previous || !ctx.previous.goal.sameGoalAs(ctx.week.goal))
+            return undefined
+        const amount = amountOf(ctx)
+        const next = Math.max(
+            1,
+            Math.min(amount - 1, Math.round(amount * (1 - underperformCut)))
+        )
+        if (next >= amount)
+            return decision(
+                ctx,
+                this.id,
+                'hold',
+                '목표가 높았지만 더 낮출 수 없어요. 그대로 해요.'
+            )
+        return decision(ctx, this.id, 'decrease', '목표가 너무 높았어요.', {
+            change: { target: Targets.withAmount(ctx.week.goal.target, next) },
+        })
+    },
+}
+
+/** 80–99 %, RPE 9+, or yellow light: keep the goal. */
+export const HoldRule: ProgressionRule = {
+    id: 'hold',
+    decide(ctx) {
+        const { completion, rpe, light } = ctx.metrics
+        if (light === 'yellow')
+            return decision(
+                ctx,
+                this.id,
+                'hold',
+                '통증이 조금 남아서 목표를 그대로 둬요.'
+            )
+        if (rpe >= ctx.policy.hardRpe)
+            return decision(
+                ctx,
+                this.id,
+                'hold',
+                '많이 힘들었던 주라 목표를 그대로 둬요.'
+            )
+        if (completion >= ctx.policy.holdBelow && completion < 1)
+            return decision(ctx, this.id, 'hold', '아직 몸이 적응 중이에요.')
+        return undefined
+    },
+}
+
+/** At the rep (or time) cap: add a set, then switch to the harder variant at the floor. */
+export const RepCapRule: ProgressionRule = {
+    id: 'rep-cap',
+    decide(ctx) {
+        const { goal, exercise } = ctx.week
+        const limits = exercise.progression
+        const cap =
+            goal.target.type === 'reps' ? limits.repCap : limits.timeCapSec
+        if (
+            !ctx.metrics.allMet ||
+            ctx.metrics.rpe > ctx.policy.easyRpe ||
+            goal.amount < cap
+        )
+            return undefined
+        if (goal.sets < limits.maxSets) {
+            return decision(
+                ctx,
+                this.id,
+                'addSet',
+                `${goal.target.type === 'reps' ? '횟수' : '시간'} 상한에 닿았어요. 세트를 늘려요.`,
+                { change: { sets: goal.sets + 1 } }
+            )
+        }
+        const harderId = limits.harderVariantId
+        const harder = harderId ? ctx.exerciseById(harderId) : undefined
+        if (harder) {
+            const target: Target = harder.isMotionCapable()
+                ? { type: 'reps', reps: harder.progression.repFloor }
+                : {
+                      type: 'time',
+                      seconds: Math.min(
+                          goal.target.type === 'time' ? goal.amount : 30,
+                          harder.progression.timeCapSec
+                      ),
+                  }
+            return decision(
+                ctx,
+                this.id,
+                'switchHarder',
+                `상한까지 해냈어요. 다음 주는 ${josa(harder.name, '으로/로')} 바꿔요.`,
+                {
+                    switchTo: harder.id,
+                    change: { sets: Math.max(1, limits.maxSets - 1), target },
+                }
+            )
+        }
+        return decision(
+            ctx,
+            this.id,
+            'hold',
+            '상한까지 해냈어요. 더 어려운 변형을 추가하면 이어서 올릴 수 있어요.'
+        )
+    },
+}
+
+/** All sets met with room to spare and RPE ≤ 8: reps +1/+2, time +5–10 %. */
+export const IncreaseRule: ProgressionRule = {
+    id: 'increase',
+    decide(ctx) {
+        const { goal, exercise } = ctx.week
+        const m = ctx.metrics
+        const p = ctx.policy
+        if (!m.allMet || m.rpe > p.easyRpe) return undefined
+        const amount = goal.amount
+        let next: number
+        let reason: string
+        if (goal.target.type === 'reps') {
+            // ACSM: increase when 1–2 reps beyond the target are possible.
+            if (m.minSurplus < 1) return undefined
+            next = Math.min(
+                exercise.progression.repCap,
+                amount + (m.minSurplus >= 2 && m.rpe <= p.bigStepRpe ? 2 : 1)
+            )
+            reason = `${goal.sets}세트 모두 여유 있게 달성했어요.`
+        } else {
+            // Timed sets stop at the target, so RPE is the room-to-spare signal.
+            if (!m.rpeKnown && m.rpe > p.bigStepRpe) return undefined
+            const step = m.rpe <= p.bigStepRpe ? p.timeStepBig : p.timeStepSmall
+            const rounded =
+                Math.round((amount * (1 + step)) / p.timeRounding) *
+                p.timeRounding
+            next = Math.min(
+                exercise.progression.timeCapSec,
+                Math.max(amount + 1, rounded)
+            )
+            reason = `${goal.sets}세트 모두 채웠어요.`
+        }
+        if (exercise.modality === 'aerobic') {
+            const capped = Math.floor(amount * (1 + p.aerobicWeeklyCap))
+            next = Math.min(next, Math.max(amount + 1, capped))
+        }
+        if (next <= amount) return undefined
+        return decision(ctx, this.id, 'increase', reason, {
+            change: { target: Targets.withAmount(goal.target, next) },
+        })
+    },
+}
+
+export const DefaultHoldRule: ProgressionRule = {
+    id: 'default-hold',
+    decide(ctx) {
+        const reason = ctx.metrics.allMet
+            ? '목표를 채웠어요. 한 주 더 안정적으로 해 보고 올려요.'
+            : '같은 목표로 한 주 더 해요.'
+        return decision(ctx, this.id, 'hold', reason)
+    },
+}
+
+/**
+ * The spec's rule table in priority order. Safety first (pain), then not-performed and
+ * schedule problems, recovery, cuts, holds, and only then increases.
+ */
+export const DEFAULT_RULES: readonly ProgressionRule[] = Object.freeze([
+    PainRedRule,
+    NotPerformedRule,
+    ConsistencyGateRule,
+    DeloadReturnRule,
+    DeloadRule,
+    UnderperformRule,
+    HoldRule,
+    RepCapRule,
+    IncreaseRule,
+    DefaultHoldRule,
+])
+
+export class RuleChain {
+    constructor(
+        private readonly rules: readonly ProgressionRule[] = DEFAULT_RULES
+    ) {}
+
+    decide(ctx: RuleContext): ProgressionDecision {
+        for (const rule of this.rules) {
+            const result = rule.decide(ctx)
+            if (result) return result
+        }
+        return DefaultHoldRule.decide(ctx) as ProgressionDecision
+    }
+}

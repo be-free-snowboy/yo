@@ -14,13 +14,23 @@ export class GoalHistory {
         readonly exerciseId: ExerciseId,
         versions: readonly SetPiece[]
     ) {
+        const revisions = new Set<number>()
         for (const v of versions) {
             if (v.exerciseId !== exerciseId)
                 throw new InvariantViolation('GoalHistory mixes exercises')
+            if (revisions.has(v.revision))
+                throw new InvariantViolation(
+                    `GoalHistory has two versions with revision ${v.revision}`
+                )
+            revisions.add(v.revision)
         }
-        // Stable sort by validFrom; later entries with the same date supersede earlier ones.
+        // Effect order: by validFrom, and on the same day the higher revision wins, so the
+        // order never depends on how the versions were loaded (trial #1, M5).
         this.versions = Object.freeze(
-            [...versions].toSorted((a, b) => a.validFrom.compare(b.validFrom))
+            [...versions].toSorted(
+                (a, b) =>
+                    a.validFrom.compare(b.validFrom) || a.revision - b.revision
+            )
         )
     }
 

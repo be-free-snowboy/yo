@@ -299,20 +299,28 @@ Weekly, per exercise, an ordered **rule chain** (Chain of Responsibility; first 
 wins) turns last week's `ExerciseWeekRecord` into a `ProgressionDecision {action, next
 SetPiece draft, reason, ruleId}`:
 
-| Order | Rule                  | Condition                                    | Action                                                    |
-| ----- | --------------------- | -------------------------------------------- | --------------------------------------------------------- |
-| 1     | `PainRedRule`         | light red                                    | remove / easier variant, progression stopped              |
-| 2     | `ConsistencyGateRule` | adherence < 60 % (plan level)                | no increases; propose fewer days                          |
-| 3     | `DeloadRule`          | three consecutive increase weeks             | volume −30…40 % recovery week                             |
-| 4     | `UnderperformRule`    | completion < 80 % two weeks running          | −10 %                                                     |
-| 5     | `HoldRule`            | completion 80–99 %, RPE ≥ 9, or light yellow | keep                                                      |
-| 6     | `RepCapRule`          | all sets done at `repCap`                    | +1 set up to `maxSets`, else harder variant at `repFloor` |
-| 7     | `IncreaseRule`        | all sets done, +1–2 beyond target, RPE ≤ 8   | reps +1/+2; time +5–10 %; aerobic ≤ +10 %/week            |
-| 8     | `DefaultHoldRule`     | otherwise                                    | keep                                                      |
+| Order | Rule                  | Condition                                        | Action                                                    |
+| ----- | --------------------- | ------------------------------------------------ | --------------------------------------------------------- |
+| 1     | `PainRedRule`         | light red                                        | remove / easier variant (if set up), progression stopped  |
+| 2     | `NotPerformedRule`    | no set this week                                 | keep (a skipped week is never a cut)                      |
+| 3     | `ConsistencyGateRule` | adherence < 60 % (plan level)                    | keep; the review proposes fewer days                      |
+| 4     | `DeloadReturnRule`    | current goal is a recovery week, completion ≥ 80 % | restore the goal before the recovery week               |
+| 5     | `DeloadRule`          | three consecutive weekly increases               | volume to ~65 % (fewer sets first, else smaller amount)   |
+| 6     | `UnderperformRule`    | completion < 80 % two weeks running, same goal   | −10 % (at least −1)                                       |
+| 7     | `HoldRule`            | completion 80–99 %, RPE ≥ 9, or light yellow     | keep                                                      |
+| 8     | `RepCapRule`          | all sets met at `repCap`/`timeCapSec`, RPE ≤ 8   | +1 set up to `maxSets`, else harder variant at `repFloor` |
+| 9     | `IncreaseRule`        | all sets met, reps +1–2 beyond target, RPE ≤ 8   | reps +1/+2; time +5–10 % (known RPE); aerobic ≤ +10 %/week |
+| 10    | `DefaultHoldRule`     | otherwise                                        | keep                                                      |
+
+"Increase" and "recovery week" are derived from the goal versions themselves
+(`GoalTrend`: a revision with more volume exactly one week after the previous one), so no
+label has to be stored. A goal the user already edited for next week is kept as is
+(`user-edit`). Completion = Σ min(achieved/target, 1) over the *planned* sets.
 
 All thresholds live in one `ProgressionPolicy` value (settings-editable). Trends use a
-**Theil–Sen** estimator over the last 6 weekly volumes; `PlateauDetector` flags ≥ 3
-weeks of near-zero slope and suggests a variant or mode change. No non-linear model is
+**Theil–Sen** estimator over the last 6 weekly volumes; `PlateauDetector` flags the
+longest trailing run (≥ 3 weeks, no skipped week) of near-zero slope that starts at the
+same level, and suggests a variant or a change to a timed goal. No non-linear model is
 used in the MVP (insufficient single-user data; see spec).
 
 `WeeklyReviewComposer` assembles the next `WeekPlan` proposal plus a diff

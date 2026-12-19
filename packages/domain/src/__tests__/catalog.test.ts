@@ -437,4 +437,32 @@ describe('GoalHistory', () => {
             /mixes exercises/
         )
     })
+
+    it('orders same-day versions by revision whatever the load order, and rejects duplicate revisions (M5)', () => {
+        const v1 = repsPiece(15)
+        const sameDay = (from: typeof v1, id: string, reps: number) =>
+            from
+                .revise(
+                    asId(id),
+                    { target: { type: 'reps', reps } },
+                    { validFrom: day('2026-12-21'), source: 'user' },
+                    motionExercise()
+                )
+                .unwrap()
+        const v2 = sameDay(v1, 'sp-2', 16)
+        const v3 = sameDay(v2, 'sp-3', 18)
+        for (const order of [
+            [v3, v2, v1],
+            [v2, v3, v1],
+            [v1, v3, v2],
+        ]) {
+            const history = new GoalHistory(v1.exerciseId, order)
+            expect(history.currentAt(day('2026-12-21'))?.id).toBe('sp-3')
+            expect(history.all().map((v) => v.revision)).toEqual([1, 2, 3])
+        }
+        const clash = sameDay(v1, 'sp-2b', 20)
+        expect(() => new GoalHistory(v1.exerciseId, [v1, v2, clash])).toThrow(
+            /revision 2/
+        )
+    })
 })
