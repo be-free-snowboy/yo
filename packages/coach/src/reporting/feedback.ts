@@ -78,6 +78,10 @@ export class WeeklyFeedbackComposer {
             lines.push(
                 `${diff.name}: 쉬었던 운동, 다음 주 ${changePhrase(diff)}`
             )
+        for (const diff of review.diffs.filter(
+            (d) => d.decision.action === 'add'
+        ))
+            lines.push(`${diff.name}: 새로 등록한 운동, 다음 주부터 시작`)
         return {
             sentences: [
                 this.result(review, rings),
@@ -121,6 +125,7 @@ export class WeeklyFeedbackComposer {
             'increase',
             'restore',
             'resume',
+            'add',
             'decrease',
             'deload',
             'switchEasier',
@@ -146,6 +151,7 @@ export function changePhrase(diff: GoalDiff): string {
     const { before, after, decision } = diff
     if (!after) return '휴식'
     if (decision.action === 'resume') return '가볍게 다시 시작'
+    if (decision.action === 'add') return '새로 시작'
     if (after.exerciseId !== diff.exerciseId)
         return decision.action === 'switchEasier'
             ? `${josa(after.name, '으로/로')} 가볍게`
@@ -178,7 +184,11 @@ export function changeSentence(diff: GoalDiff): string {
     const consult = '계속 아프면 전문가와 상담해 보세요.'
     switch (decision.action) {
         case 'remove':
-            return `${subject} 통증 때문에 다음 주에 쉬어 가요. ${consult}`
+            return decision.ruleId === 'archived'
+                ? `${subject} 보관해서 다음 주 계획에서 빠져요.`
+                : `${subject} 통증 때문에 다음 주에 쉬어 가요. ${consult}`
+        case 'add':
+            return `새로 등록한 ${object} 다음 주부터 시작해요.`
         case 'switchEasier':
             return `${subject} 통증 때문에 다음 주에 ${josa(after?.name ?? '', '으로/로')} 가볍게 해요. ${consult}`
         case 'switchHarder':

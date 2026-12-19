@@ -631,6 +631,10 @@ stable codes (`app.not_onboarded`, `workout.nothing_today`, `review.stale`, …)
   the days of the full week before it (the user's schedule, possibly shortened), and
   only falls back to the steady days when there is none. The due week is found however long the user was away
   (the search widens to the whole history; trial #4, C1).
+- **New exercises.** `CreateExercise` records the exercise as pending
+  (`plan.pending_exercises`); the next review puts it on every training day of next week
+  with the reason "새로 등록한 운동을 다음 주부터 넣어요" (action `add`), also when the user
+  keeps the current goals, and deciding the review clears it (trial #4, E1).
 - **Archive.** `ArchiveExercise` takes an exercise out of today and every list at once
   (the last active one cannot go); the next review removes it from the plan with a
   stated reason, and its history stays for reports.

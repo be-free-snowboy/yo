@@ -15,4 +15,6 @@ export const SettingKeys = {
      * after a long break. Tells a partial week apart (trial #3, N4).
      */
     scheduleStartedOn: 'plan.schedule_started_on',
+    /** Exercises registered since the last review, waiting to join a plan (JSON ids). */
+    pendingExercises: 'plan.pending_exercises',
 } as const

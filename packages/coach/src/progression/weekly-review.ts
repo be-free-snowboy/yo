@@ -6,6 +6,7 @@ import {
     SetPiece,
     ValidationError,
     WeekPlan,
+    WEEKDAYS,
     Weekdays,
     emptyWeekDays,
     type Exercise,
@@ -46,6 +47,11 @@ export interface ReviewInput {
      * line, and a paused one never comes back. Their history stays for reports.
      */
     readonly archived?: ReadonlySet<ExerciseId>
+    /**
+     * Exercises the user registered that no plan holds yet (trial #4, E1). Each joins
+     * next week on every training day with its current goal and a stated reason.
+     */
+    readonly added?: readonly ExerciseId[]
 }
 
 /** One line of the "무엇이 왜 바뀌었는지" comparison screen. */
@@ -106,6 +112,8 @@ export interface WeeklyReview {
 /** A freshly made goal version that must be stored on acceptance. */
 const wrap = (r: Result<SetPiece, ValidationError>) =>
     r.map((piece) => ({ piece, isNew: true }))
+
+const ADDED_REASON = '새로 등록한 운동을 다음 주부터 넣어요.'
 
 const ARCHIVED_REASON = '보관한 운동이라 다음 주 계획에서 빼요.'
 
@@ -382,13 +390,23 @@ export class WeeklyReviewComposer {
             diffs.push(r.diff)
         }
 
+        const added = this.addedPieces(
+            input,
+            weeks,
+            byId,
+            historyOf,
+            nextWeekStart
+        )
+        for (const a of added) diffs.push(a.diff)
+
         const proposed = this.proposePlan(
             plan,
             nextWeekStart,
             replacement,
             resumed.value.resumed,
             ids,
-            input.layoutDays
+            input.layoutDays,
+            added.map((a) => a.piece.id)
         )
         if (!proposed.ok) return Result.err(proposed.error)
 
@@ -416,6 +434,11 @@ export class WeeklyReviewComposer {
             : this.scheduleSuggestion(plan, adherence)
         const empty =
             proposed.value.allSetPieceIds().length === 0 && weeks.length > 0
+        const forPain = diffs.some(
+            (d) =>
+                d.decision.action === 'remove' &&
+                d.decision.ruleId !== 'archived'
+        )
         return Result.ok(
             Object.freeze({
                 weekStart: plan.weekStart,
@@ -428,7 +451,9 @@ export class WeeklyReviewComposer {
                 ...(empty
                     ? {
                           restart: {
-                              reason: '통증 때문에 이번 계획의 운동을 모두 쉬어요. 아프지 않은 가벼운 운동으로 다시 짤게요.',
+                              reason: forPain
+                                  ? '통증 때문에 이번 계획의 운동을 모두 쉬어요. 아프지 않은 가벼운 운동으로 다시 짤게요.'
+                                  : '계획에 남은 운동이 없어요. 가벼운 운동으로 다시 짤게요.',
                               // Removed now, and still paused from earlier red
                               // weeks: the restart week must leave both out (N2).
                               excluded: Object.freeze([
@@ -783,7 +808,8 @@ export class WeeklyReviewComposer {
         replacement: Map<SetPieceId, SetPieceId | null>,
         resumed: readonly { piece: SetPiece; days: Weekday[] }[],
         ids: IdGenerator,
-        layoutDays?: readonly Weekday[]
+        layoutDays?: readonly Weekday[],
+        added: readonly SetPieceId[] = []
     ): Result<WeekPlan, ValidationError> {
         const days = emptyWeekDays()
         const next = (id: SetPieceId): SetPieceId | null | undefined =>
@@ -815,6 +841,21 @@ export class WeeklyReviewComposer {
                 days[day] = pieces
             }
         }
+        if (added.length > 0) {
+            // New exercises go on every training day of next week (or of this week's
+            // layout when nothing else is left).
+            let training = WEEKDAYS.filter((d) => days[d].length > 0)
+            if (training.length === 0)
+                training =
+                    layoutDays && layoutDays.length > 0
+                        ? Weekdays.normalize(layoutDays)
+                        : plan.plannedDays()
+            for (const day of training)
+                days[day] = [
+                    ...days[day],
+                    ...added.filter((id) => !days[day].includes(id)),
+                ]
+        }
         return WeekPlan.create({
             id: ids.next<'WeekPlan'>('plan'),
             weekStart,
@@ -822,6 +863,47 @@ export class WeeklyReviewComposer {
             status: 'proposed',
             rationale: '지난주 기록으로 정한 다음 주 목표예요.',
         })
+    }
+
+    /** Newly registered exercises with the goal they start next week with. */
+    private addedPieces(
+        input: ReviewInput,
+        weeks: readonly ExerciseWeek[],
+        byId: Map<ExerciseId, Exercise>,
+        historyOf: (id: ExerciseId) => GoalHistory,
+        nextWeekStart: LocalDate
+    ): { piece: SetPiece; diff: GoalDiff }[] {
+        const out: { piece: SetPiece; diff: GoalDiff }[] = []
+        const planned = new Set(weeks.map((w) => w.exercise.id))
+        for (const id of new Set(input.added ?? [])) {
+            const exercise = byId.get(id)
+            if (!exercise || planned.has(id) || input.archived?.has(id))
+                continue
+            const history = historyOf(id)
+            const piece = history.currentAt(nextWeekStart) ?? history.latest()
+            if (!piece || !piece.isCompatibleWith(exercise)) continue
+            out.push({
+                piece,
+                diff: {
+                    exerciseId: id,
+                    name: exercise.name,
+                    after: {
+                        exerciseId: id,
+                        name: exercise.name,
+                        sets: piece.sets,
+                        target: piece.target,
+                    },
+                    decision: {
+                        exerciseId: id,
+                        ruleId: 'added',
+                        action: 'add',
+                        reason: ADDED_REASON,
+                    },
+                    changed: true,
+                },
+            })
+        }
+        return out
     }
 
     private scheduleSuggestion(

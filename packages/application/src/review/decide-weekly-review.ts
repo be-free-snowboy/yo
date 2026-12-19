@@ -11,6 +11,7 @@ import {
 } from '@yo/domain'
 import type { Repositories, UnitOfWork } from '../ports/repositories'
 import { ApplicationError } from '../shared/errors'
+import { PendingExercises } from '../shared/pending-exercises'
 import { SettingKeys } from '../shared/setting-keys'
 import { transact } from '../shared/transaction'
 import type { Outcome, UseCase } from '../shared/use-case'
@@ -61,6 +62,13 @@ async function decide(
         )
     await repos.plans.save(reviewed.archive())
     await repos.plans.save(activated.value)
+    // Registered exercises the review placed are no longer waiting.
+    await PendingExercises.remove(
+        repos.settings,
+        proposal.review.diffs
+            .filter((d) => d.decision.action === 'add')
+            .map((d) => d.exerciseId)
+    )
     if (proposal.startsScheduleOn)
         await repos.settings.set(
             SettingKeys.scheduleStartedOn,
@@ -225,6 +233,24 @@ export class KeepCurrentGoals implements UseCase<
                     for (const day of WEEKDAYS)
                         days[day] = mapIds(reviewed?.setPiecesOn(day) ?? [])
                 }
+                // Keeping the goals still brings in newly registered exercises: they are
+                // the user's own choice, not a change the rules proposed.
+                const added: SetPieceId[] = []
+                for (const diff of proposal.review.diffs) {
+                    if (diff.decision.action !== 'add') continue
+                    const goal = (
+                        await repos.setPieces.historyFor(diff.exerciseId)
+                    ).currentAt(from)
+                    if (goal && active.has(diff.exerciseId)) added.push(goal.id)
+                }
+                const training = WEEKDAYS.filter((d) => days[d].length > 0)
+                for (const day of training.length > 0
+                    ? training
+                    : (reviewed?.plannedDays() ?? []))
+                    days[day] = [
+                        ...days[day],
+                        ...added.filter((id) => !days[day].includes(id)),
+                    ]
                 const plan = WeekPlan.create({
                     id: ids.next<'WeekPlan'>('plan'),
                     weekStart: from,

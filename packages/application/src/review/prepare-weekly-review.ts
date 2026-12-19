@@ -34,6 +34,7 @@ import type { LlmClientFactory } from '../ports/llm'
 import { isAiProvider } from '../ports/llm'
 import type { Repositories } from '../ports/repositories'
 import { ApplicationError, AppErrors } from '../shared/errors'
+import { PendingExercises } from '../shared/pending-exercises'
 import { SettingKeys } from '../shared/setting-keys'
 import type { Outcome, UseCase } from '../shared/use-case'
 import { ReviewContextLoader, type ReviewContext } from './review-context'
@@ -212,8 +213,13 @@ export class PrepareWeeklyReview implements UseCase<
             )
         const context = await this.loader.load(plan)
         const layoutDays = await this.layoutDays(profile, context.input)
+        const added = await PendingExercises.list(repos.settings)
         const composed = this.composer.compose(
-            layoutDays ? { ...context.input, layoutDays } : context.input,
+            {
+                ...context.input,
+                ...(layoutDays ? { layoutDays } : {}),
+                ...(added.length > 0 ? { added } : {}),
+            },
             ids
         )
         if (!composed.ok) return Result.err(composed.error)

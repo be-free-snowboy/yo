@@ -8,6 +8,7 @@ import {
     type SetPiece as Goal,
 } from '@yo/domain'
 import type { Repositories, UnitOfWork } from '../ports/repositories'
+import { PendingExercises } from '../shared/pending-exercises'
 import { transact } from '../shared/transaction'
 import type { Outcome, UseCase } from '../shared/use-case'
 
@@ -118,6 +119,8 @@ export class CreateExercise implements UseCase<
             if (!goal.ok) return Result.err(goal.error)
             await repos.exercises.save(exercise.value)
             await repos.setPieces.save(goal.value)
+            // It joins next week's plan at the next review (trial #4, E1).
+            await PendingExercises.add(repos.settings, exercise.value.id)
             return Result.ok({ exercise: exercise.value, goal: goal.value })
         })
     }

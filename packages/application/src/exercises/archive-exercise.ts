@@ -1,6 +1,7 @@
 import { Result, type ExerciseId } from '@yo/domain'
 import type { UnitOfWork } from '../ports/repositories'
 import { ApplicationError } from '../shared/errors'
+import { PendingExercises } from '../shared/pending-exercises'
 import { transact } from '../shared/transaction'
 import type { Outcome, UseCase } from '../shared/use-case'
 
@@ -36,6 +37,7 @@ export class ArchiveExercise implements UseCase<ArchiveExerciseInput, void> {
                 )
             }
             await repos.exercises.archive(input.exerciseId)
+            await PendingExercises.remove(repos.settings, [input.exerciseId])
             return Result.ok(undefined)
         })
     }

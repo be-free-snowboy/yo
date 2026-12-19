@@ -20,6 +20,8 @@ export type ProgressionAction =
     | 'remove'
     | 'switchEasier'
     | 'resume'
+    /** A newly registered exercise joins next week's plan. */
+    | 'add'
 
 /** New goal values for the same exercise, or for the variant named by `switchTo`. */
 export interface GoalChange {
