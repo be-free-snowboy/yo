@@ -1,0 +1,156 @@
+import {
+    RingCalculator,
+    type CountingMode,
+    type DayRings,
+    type Rings,
+} from '@yo/coach'
+import {
+    Result,
+    type Clock,
+    type ExerciseId,
+    type LocalDate,
+    type SessionId,
+    type Target,
+    type WeekPlan,
+} from '@yo/domain'
+import type { Repositories } from '../ports/repositories'
+import { AppErrors } from '../shared/errors'
+import { SessionProgramComposer } from '../shared/session-program'
+import type { Outcome, UseCase } from '../shared/use-case'
+import { WeeklyReviewSchedule } from '../review/weekly-review-schedule'
+
+export interface TodayItem {
+    readonly exerciseId: ExerciseId
+    readonly name: string
+    readonly icon: string
+    readonly sets: number
+    readonly target: Target
+    readonly restSec: number
+    readonly mode: CountingMode
+    /** The starter template needs the 5-rep trial before the camera counts. */
+    readonly needsTrial: boolean
+}
+
+export interface TodayOverview {
+    readonly date: LocalDate
+    readonly planId?: WeekPlan['id']
+    readonly items: readonly TodayItem[]
+    readonly estimatedSeconds: number
+    readonly weekRings?: Rings
+    readonly dayRings: DayRings
+    readonly trainedToday: boolean
+    /** Ask the three readiness taps before starting (nothing trained yet today). */
+    readonly askReadiness: boolean
+    /** The 5-minute version is always one tap away when there is something to train. */
+    readonly minimumSession: {
+        readonly available: boolean
+        readonly estimatedSeconds: number
+    }
+    /** Sessions whose next-morning pain answer is due. */
+    readonly morningPainDue: readonly SessionId[]
+    /** The week's review can be done (last day of the plan week or later). */
+    readonly reviewDue: boolean
+    /** A workout was interrupted (app killed): offer to resume it. */
+    readonly unfinishedSessionId?: SessionId
+}
+
+export interface TodayInput {
+    readonly cameraAvailable: boolean
+}
+
+/**
+ * The 오늘 screen: today's planned exercises, this week's rings, whether to ask the
+ * readiness question and offer the minimum session, pending pain questions, the review
+ * and an interrupted workout.
+ */
+export class GetTodayOverview implements UseCase<TodayInput, TodayOverview> {
+    private readonly composer: SessionProgramComposer
+    private readonly reviews: WeeklyReviewSchedule
+
+    constructor(
+        private readonly deps: {
+            readonly repos: Pick<
+                Repositories,
+                | 'plans'
+                | 'setPieces'
+                | 'exercises'
+                | 'templates'
+                | 'sessions'
+                | 'profile'
+            >
+            readonly clock: Clock
+        }
+    ) {
+        this.composer = new SessionProgramComposer(deps.repos)
+        this.reviews = new WeeklyReviewSchedule(deps.repos.plans)
+    }
+
+    async execute(input: TodayInput): Outcome<TodayOverview> {
+        const { repos, clock } = this.deps
+        const profile = await repos.profile.get()
+        if (!profile) return Result.err(AppErrors.notOnboarded())
+        const today = clock.today()
+        const program = await this.composer.compose(today, {
+            cameraAvailable: input.cameraAvailable,
+        })
+        const minimal = await this.composer.compose(today, {
+            cameraAvailable: input.cameraAvailable,
+            minimal: true,
+        })
+        const plan = program.plan
+        const weekStart =
+            plan?.weekStart ?? today.startOfWeek(profile.weekStartsOn)
+        const sessions = await repos.sessions.between(
+            weekStart.addDays(-2),
+            weekStart.addDays(6)
+        )
+        const goals = new Map(
+            (
+                await Promise.all(
+                    (plan?.allSetPieceIds() ?? []).map((id) =>
+                        repos.setPieces.get(id)
+                    )
+                )
+            ).flatMap((p) => (p ? [[p.id, p] as const] : []))
+        )
+        const rings = new RingCalculator((id) => goals.get(id))
+        const todays = sessions.filter((s) => s.date.equals(today))
+        const trainedToday = todays.some((s) => s.setLogs.length > 0)
+        const unfinished = await repos.sessions.unfinished()
+        return Result.ok({
+            date: today,
+            ...(plan ? { planId: plan.id } : {}),
+            items: program.items.map((item) => ({
+                exerciseId: item.exercise.id,
+                name: item.exercise.name,
+                icon: item.exercise.icon,
+                sets: item.dose.sets,
+                target: item.dose.target,
+                restSec: item.dose.restSec,
+                mode: item.mode,
+                needsTrial: program.trialRequired.includes(item.exercise.id),
+            })),
+            estimatedSeconds: program.estimatedSeconds,
+            ...(plan ? { weekRings: rings.week(plan, sessions) } : {}),
+            dayRings: rings.day(today, plan, sessions),
+            trainedToday,
+            askReadiness: program.items.length > 0 && !trainedToday,
+            minimumSession: {
+                available: minimal.items.length > 0,
+                estimatedSeconds: minimal.estimatedSeconds,
+            },
+            morningPainDue: sessions
+                .filter(
+                    (s) =>
+                        s.isFinished &&
+                        s.painNextMorning === undefined &&
+                        s.hasWork() &&
+                        s.date.isBefore(today) &&
+                        !s.date.isBefore(today.addDays(-2))
+                )
+                .map((s) => s.id),
+            reviewDue: await this.reviews.isDue(today),
+            ...(unfinished ? { unfinishedSessionId: unfinished.id } : {}),
+        })
+    }
+}

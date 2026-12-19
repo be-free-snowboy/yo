@@ -1,0 +1,961 @@
+import {
+    KoreanCueCatalog,
+    LockScreenProjection,
+    PHASE_END_ID_PREFIX,
+    PhaseEndSchedule,
+    VoiceCuePlanner,
+    WorkoutProgram,
+    WorkoutRunner,
+    type CueCatalog,
+    type Cursor,
+    type ProgramItem,
+    type RunnerError,
+    type RunnerEvent,
+    type SetOutcome,
+    type VoiceCue,
+    type VoicePlanOptions,
+} from '@yo/coach'
+import {
+    ReadinessChecks,
+    Result,
+    Session,
+    SetLogs,
+    type Clock,
+    type DomainError,
+    type ExerciseId,
+    type IdGenerator,
+    type MotionTemplate,
+    type SessionId,
+    type Weekday,
+} from '@yo/domain'
+import {
+    CameraSetTracker,
+    InferenceRateMonitor,
+    type CameraSetOptions,
+    type PoseFrame,
+    type TrackerEvent,
+} from '@yo/motion'
+import type { AudioCuePlayer } from '../ports/audio'
+import type { KeepAwake } from '../ports/keep-awake'
+import type { LiveActivity } from '../ports/live-activity'
+import type { NotificationScheduler } from '../ports/notifications'
+import type { PoseSource } from '../ports/pose'
+import type { Repositories, UnitOfWork } from '../ports/repositories'
+import { ApplicationError, AppErrors } from '../shared/errors'
+import { SessionProgramComposer } from '../shared/session-program'
+import { SettingKeys } from '../shared/setting-keys'
+import type { Outcome } from '../shared/use-case'
+import {
+    WorkoutJournals,
+    type JournalCommand,
+    type JournalItem,
+    type WorkoutJournal,
+} from './workout-journal'
+import type { WorkoutChange, WorkoutView } from './workout-view'
+
+export interface StartWorkoutRequest {
+    readonly cameraAvailable: boolean
+    /** The three readiness taps, when answered (stored with the session). */
+    readonly readiness?: {
+        readonly sleep: number
+        readonly fatigue: number
+        readonly pain: number
+    }
+    readonly minimal?: boolean
+    /** Train another weekday of this week's plan. */
+    readonly planDay?: Weekday
+}
+
+export interface WorkoutDeps {
+    readonly repos: Pick<
+        Repositories,
+        | 'plans'
+        | 'setPieces'
+        | 'exercises'
+        | 'templates'
+        | 'sessions'
+        | 'profile'
+        | 'settings'
+    >
+    readonly uow: UnitOfWork
+    readonly clock: Clock
+    readonly ids: IdGenerator
+    readonly audio: AudioCuePlayer
+    readonly notifications: NotificationScheduler
+    readonly liveActivity: LiveActivity
+    readonly keepAwake: KeepAwake
+    readonly pose: PoseSource
+}
+
+export interface WorkoutOptions {
+    /** "준비 3초". */
+    readonly prepareMs: number
+    readonly catalog: CueCatalog
+    readonly voice: Partial<VoicePlanOptions>
+    readonly camera: Partial<CameraSetOptions>
+}
+
+const DEFAULT_OPTIONS: WorkoutOptions = {
+    prepareMs: 3000,
+    catalog: new KoreanCueCatalog(),
+    voice: {},
+    camera: {},
+}
+
+export const KEEP_AWAKE_TAG = 'yo.workout'
+
+interface CameraSet {
+    readonly cursor: Cursor
+    readonly tracker: CameraSetTracker
+    readonly target: number
+}
+
+interface ManualSet {
+    readonly cursor: Cursor
+    count: number
+    corrections: number
+}
+
+interface Active {
+    session: Session
+    journal: WorkoutJournal
+    readonly runner: WorkoutRunner
+    readonly planner: VoiceCuePlanner
+    readonly voice: boolean
+    readonly usesCamera: boolean
+    readonly trialRequired: readonly ExerciseId[]
+    readonly templates: ReadonlyMap<ExerciseId, MotionTemplate>
+    /** Shared by every camera set so the 10 Hz gate's fallback persists. */
+    readonly rateMonitor: InferenceRateMonitor
+    camera: CameraSet | undefined
+    manual: ManualSet | undefined
+    poseRunning: boolean
+    liveStarted: boolean
+    finished?: Extract<RunnerEvent, { type: 'finished' }>
+}
+
+const sameCursor = (a: Cursor, b: Cursor) =>
+    a.item === b.item && a.set === b.set
+
+/**
+ * The running workout (spec "운동 실행"): a stateful application service around the
+ * deterministic `WorkoutRunner`, with the user's side effects wired in.
+ *
+ * - **Wall clock (invariant 6).** Remaining time is always deadline − now; `tick` and
+ *   every command catch up first, so whole timed sets that elapsed while the phone was
+ *   locked are logged automatically.
+ * - **Crash-safe.** After every set (and every pause, resume, skip and end) the session
+ *   and the command journal are written in one transaction. After an app restart
+ *   `resumeUnfinished` replays the journal and catches up to now.
+ * - **Never touched (P1).** Voice cues are scheduled ahead, set-end notifications and
+ *   the Live Activity are re-planned after every change, and camera sets start and stop
+ *   by themselves (`CameraSetTracker`).
+ * - **Safety.** Readiness lowers today's dose (never the goal); a starter template that
+ *   has not passed its 5-rep trial never counts reps by camera.
+ *
+ * All operations are serialized, so frames, ticks and taps cannot interleave writes.
+ */
+export class WorkoutSessionService {
+    private readonly options: WorkoutOptions
+    private readonly composer: SessionProgramComposer
+    private readonly projection = new LockScreenProjection()
+    private readonly schedule = new PhaseEndSchedule()
+    private readonly listeners = new Set<(change: WorkoutChange) => void>()
+    private active: Active | undefined
+    private queue: Promise<unknown> = Promise.resolve()
+
+    constructor(
+        private readonly deps: WorkoutDeps,
+        options: Partial<WorkoutOptions> = {}
+    ) {
+        this.options = { ...DEFAULT_OPTIONS, ...options }
+        this.composer = new SessionProgramComposer(deps.repos)
+    }
+
+    /** Called after every change; returns the unsubscribe function. */
+    subscribe(listener: (change: WorkoutChange) => void): () => void {
+        this.listeners.add(listener)
+        return () => this.listeners.delete(listener)
+    }
+
+    /** The current state, or `undefined` when no workout was started or resumed. */
+    view(): WorkoutView | undefined {
+        return this.active
+            ? this.render(this.active, this.deps.clock.now())
+            : undefined
+    }
+
+    // ── Starting and resuming ──────────────────────────────────────────────
+
+    start(request: StartWorkoutRequest): Outcome<WorkoutView> {
+        return this.serial(() => this.startNow(request))
+    }
+
+    /**
+     * After an app restart: rebuilds the interrupted workout from its journal and
+     * catches up to the wall clock, logging every timed set that elapsed. Returns
+     * `undefined` when there is nothing to resume; an unfinished session without a
+     * usable journal is closed with the sets it has (nothing is lost).
+     */
+    resumeUnfinished(): Outcome<WorkoutView | undefined> {
+        return this.serial(() => this.resumeNow())
+    }
+
+    /** Closes an interrupted workout without resuming it; its sets stay recorded. */
+    discardUnfinished(): Outcome<SessionId | undefined> {
+        return this.serial(async () => {
+            if (this.active && !this.active.session.isFinished)
+                return Result.err(running())
+            const session = await this.deps.repos.sessions.unfinished()
+            if (!session) return Result.ok(undefined)
+            await this.close(session)
+            return Result.ok(session.id)
+        })
+    }
+
+    // ── Commands ───────────────────────────────────────────────────────────
+
+    /** Applies elapsed time (call on a timer and when the app returns to the foreground). */
+    tick(): Outcome<WorkoutView> {
+        return this.serial(async () => {
+            const a = this.active
+            if (!a) return Result.err(notRunning())
+            const now = this.deps.clock.now()
+            const events = a.runner.advance(now)
+            if (a.camera)
+                this.onTrackerEvents(a, a.camera, a.camera.tracker.tick(now))
+            if (events.length > 0) await this.apply(a, events, now, false)
+            return Result.ok(this.render(a, now))
+        })
+    }
+
+    /**
+     * Ends the current camera or manual set ("완료"). `achieved` overrides the count
+     * (the difference is recorded as corrections for camera sets).
+     */
+    completeSet(
+        input: { readonly achieved?: number } = {}
+    ): Outcome<WorkoutView> {
+        return this.serial(async () => {
+            const a = this.active
+            if (!a) return Result.err(notRunning())
+            const now = this.deps.clock.now()
+            if (
+                input.achieved !== undefined &&
+                !(Number.isInteger(input.achieved) && input.achieved >= 0)
+            )
+                return Result.err(
+                    new ApplicationError(
+                        'workout.achieved',
+                        'achieved must be a non-negative integer'
+                    )
+                )
+            // Catch up first: the set may have ended while the phone was locked.
+            const caughtUp = a.runner.advance(now)
+            if (caughtUp.length > 0) await this.apply(a, caughtUp, now, false)
+            const outcome =
+                a.runner.phase.kind === 'work'
+                    ? this.outcomeOf(a, now, input.achieved)
+                    : undefined
+            if (!outcome) return Result.err(notCounting())
+            return this.command(a, now, (r) => r.completeSet(outcome, now), {
+                type: 'completeSet',
+                at: now,
+                outcome,
+            })
+        })
+    }
+
+    /** +1 / −1 correction of the current count (big +/− buttons). */
+    adjust(delta: 1 | -1): Outcome<WorkoutView> {
+        return this.serial(async () => {
+            const a = this.active
+            if (!a) return Result.err(notRunning())
+            const now = this.deps.clock.now()
+            if (a.camera) {
+                this.onTrackerEvents(
+                    a,
+                    a.camera,
+                    a.camera.tracker.adjust(delta, now)
+                )
+            } else if (a.manual) {
+                a.manual.count = Math.max(0, a.manual.count + delta)
+                a.manual.corrections += 1
+            } else {
+                return Result.err(notCounting())
+            }
+            this.notify(a, now)
+            return Result.ok(this.render(a, now))
+        })
+    }
+
+    /** One rep counted by tapping (manual sets, or the camera fell back). */
+    tap(): Outcome<WorkoutView> {
+        return this.serial(async () => {
+            const a = this.active
+            if (!a) return Result.err(notRunning())
+            const now = this.deps.clock.now()
+            if (a.camera) {
+                this.onTrackerEvents(a, a.camera, a.camera.tracker.tap(now))
+                return Result.ok(this.render(a, now))
+            }
+            const manual = a.manual
+            if (!manual) return Result.err(notCounting())
+            manual.count += 1
+            const target = this.targetReps(a, manual.cursor)
+            if (a.voice)
+                await this.deps.audio.playNow(
+                    a.planner.forRep(manual.count, target)
+                )
+            if (target !== undefined && manual.count >= target) {
+                const outcome: SetOutcome = {
+                    achieved: manual.count,
+                    countedBy: 'manual',
+                    corrections: manual.corrections,
+                }
+                return this.command(
+                    a,
+                    now,
+                    (r) => r.completeSet(outcome, now),
+                    { type: 'completeSet', at: now, outcome }
+                )
+            }
+            this.notify(a, now)
+            return Result.ok(this.render(a, now))
+        })
+    }
+
+    /** Skips the countdown or the rest, or ends a timed set early. */
+    skip(): Outcome<WorkoutView> {
+        return this.simple('skip', (r, now) => r.skip(now))
+    }
+
+    pause(): Outcome<WorkoutView> {
+        return this.simple('pause', (r, now) => r.pause(now))
+    }
+
+    resume(): Outcome<WorkoutView> {
+        return this.simple('resume', (r, now) => r.resume(now))
+    }
+
+    /** "끝내기": ends the workout early; completed sets stay recorded. */
+    end(): Outcome<WorkoutView> {
+        return this.simple('end', (r, now) => r.end(now))
+    }
+
+    // ── Internals ──────────────────────────────────────────────────────────
+
+    private async startNow(
+        request: StartWorkoutRequest
+    ): Promise<Result<WorkoutView, DomainError>> {
+        const { repos, clock, ids } = this.deps
+        if (this.active && !this.active.session.isFinished)
+            return Result.err(running())
+        const profile = await repos.profile.get()
+        if (!profile) return Result.err(AppErrors.notOnboarded())
+        if (await repos.sessions.unfinished())
+            return Result.err(
+                new ApplicationError(
+                    'workout.unfinished_exists',
+                    'An interrupted workout must be resumed or discarded first'
+                )
+            )
+        const readiness = request.readiness
+            ? ReadinessChecks.parse(request.readiness)
+            : undefined
+        if (readiness && !readiness.ok) return Result.err(readiness.error)
+        const today = clock.today()
+        const composed = await this.composer.compose(today, {
+            cameraAvailable: request.cameraAvailable,
+            ...(readiness ? { readiness: readiness.value } : {}),
+            ...(request.minimal ? { minimal: true } : {}),
+            ...(request.planDay ? { planDay: request.planDay } : {}),
+        })
+        if (composed.items.length === 0)
+            return Result.err(
+                new ApplicationError(
+                    'workout.nothing_today',
+                    'Nothing is planned for this day'
+                )
+            )
+        const program = WorkoutProgram.create(composed.items)
+        if (!program.ok) return Result.err(program.error)
+        const now = clock.now()
+        const session = Session.start({
+            id: ids.next<'Session'>('ses'),
+            date: today,
+            startedAt: now,
+            ...(composed.plan ? { planId: composed.plan.id } : {}),
+            ...(readiness ? { readiness: readiness.value } : {}),
+            minimal: composed.minimal,
+        })
+        const journal: WorkoutJournal = {
+            version: 1,
+            sessionId: session.id,
+            prepareMs: this.options.prepareMs,
+            items: program.value.items.map(toJournalItem),
+            commands: [{ type: 'start', at: now }],
+        }
+        const runner = new WorkoutRunner(program.value, {
+            prepareMs: this.options.prepareMs,
+        })
+        const started = runner.start(now)
+        if (!started.ok) return Result.err(started.error)
+        const a = this.activate({
+            session,
+            journal,
+            runner,
+            voice: profile.voiceEnabled,
+            trialRequired: composed.trialRequired,
+            templates: await this.templatesFor(program.value.items),
+        })
+        await this.persist(a)
+        if (a.usesCamera) await this.deps.keepAwake.activate(KEEP_AWAKE_TAG)
+        await this.effects(a, started.value, now)
+        return Result.ok(this.render(a, now))
+    }
+
+    private async resumeNow(): Promise<
+        Result<WorkoutView | undefined, DomainError>
+    > {
+        const { repos, clock } = this.deps
+        if (this.active && !this.active.session.isFinished)
+            return Result.ok(this.render(this.active, clock.now()))
+        const session = await repos.sessions.unfinished()
+        if (!session) return Result.ok(undefined)
+        const journal = WorkoutJournals.parse(
+            await repos.settings.get(SettingKeys.workoutJournal)
+        )
+        const program =
+            journal && journal.sessionId === session.id
+                ? await this.rebuild(journal)
+                : undefined
+        if (!journal || !program) {
+            await this.close(session)
+            return Result.ok(undefined)
+        }
+        const runner = new WorkoutRunner(program, {
+            prepareMs: journal.prepareMs,
+        })
+        for (const command of journal.commands) replay(runner, command)
+        const profile = await repos.profile.get()
+        const a = this.activate({
+            session,
+            journal,
+            runner,
+            voice: profile?.voiceEnabled ?? true,
+            trialRequired: [],
+            templates: await this.templatesFor(program.items),
+        })
+        const now = clock.now()
+        const caughtUp = runner.advance(now)
+        if (a.usesCamera && runner.phase.kind !== 'finished')
+            await this.deps.keepAwake.activate(KEEP_AWAKE_TAG)
+        // Re-announce the phase in progress so cues, notifications and the Live
+        // Activity resume too (the previous process scheduled them).
+        const phase = runner.phase
+        const current: RunnerEvent[] =
+            phase.kind === 'prepare' ||
+            phase.kind === 'work' ||
+            phase.kind === 'rest'
+                ? [
+                      { type: 'resumed', at: now },
+                      { type: 'phase', phase, at: now },
+                  ]
+                : []
+        await this.apply(a, caughtUp, now, false, [...caughtUp, ...current])
+        return Result.ok(this.render(a, now))
+    }
+
+    private activate(input: {
+        session: Session
+        journal: WorkoutJournal
+        runner: WorkoutRunner
+        voice: boolean
+        trialRequired: readonly ExerciseId[]
+        templates: ReadonlyMap<ExerciseId, MotionTemplate>
+    }): Active {
+        const program = input.runner.program
+        const a: Active = {
+            ...input,
+            planner: new VoiceCuePlanner(
+                this.options.catalog,
+                program,
+                this.options.voice
+            ),
+            usesCamera: program.items.some((i) => i.mode === 'camera'),
+            rateMonitor: new InferenceRateMonitor(this.options.camera.rate),
+            camera: undefined,
+            manual: undefined,
+            poseRunning: false,
+            liveStarted: false,
+        }
+        this.active = a
+        return a
+    }
+
+    private async templatesFor(
+        items: readonly ProgramItem[]
+    ): Promise<Map<ExerciseId, MotionTemplate>> {
+        const out = new Map<ExerciseId, MotionTemplate>()
+        for (const item of items) {
+            const id = item.exercise.motionTemplateId
+            if (item.mode !== 'camera' || !id) continue
+            const template = await this.deps.repos.templates.get(id)
+            if (template) out.set(item.exercise.id, template)
+        }
+        return out
+    }
+
+    /** The program as it was started; camera items without a calibrated template fall back to manual. */
+    private async rebuild(
+        journal: WorkoutJournal
+    ): Promise<WorkoutProgram | undefined> {
+        const { repos } = this.deps
+        const items: ProgramItem[] = []
+        for (const entry of journal.items) {
+            const exercise = await repos.exercises.get(entry.exerciseId)
+            const setPiece = await repos.setPieces.get(entry.setPieceId)
+            if (!exercise || !setPiece) return undefined
+            let mode = entry.mode
+            if (mode === 'camera') {
+                const template = exercise.motionTemplateId
+                    ? await repos.templates.get(exercise.motionTemplateId)
+                    : undefined
+                if (!template || template.isStarter()) mode = 'manual'
+            }
+            items.push({
+                exercise,
+                setPiece,
+                mode,
+                dose: entry.dose,
+                ...(entry.adjustment !== undefined
+                    ? { adjustment: entry.adjustment }
+                    : {}),
+            })
+        }
+        const program = WorkoutProgram.create(items)
+        return program.ok ? program.value : undefined
+    }
+
+    /** Finishes an interrupted session at its last recorded moment. */
+    private async close(session: Session): Promise<void> {
+        const endedAt = Math.max(
+            session.startedAt,
+            ...session.setLogs.map((l) => l.endedAt)
+        )
+        const closed = session.finish(endedAt).unwrap()
+        await this.deps.uow.run(async (repos) => {
+            await repos.sessions.save(closed)
+            await repos.settings.delete(SettingKeys.workoutJournal)
+        })
+    }
+
+    private simple(
+        type: 'skip' | 'pause' | 'resume' | 'end',
+        run: (
+            runner: WorkoutRunner,
+            now: number
+        ) => Result<RunnerEvent[], RunnerError>
+    ): Outcome<WorkoutView> {
+        return this.serial(async () => {
+            const a = this.active
+            if (!a) return Result.err(notRunning())
+            const now = this.deps.clock.now()
+            return this.command(a, now, (r) => run(r, now), { type, at: now })
+        })
+    }
+
+    private async command(
+        a: Active,
+        now: number,
+        run: (runner: WorkoutRunner) => Result<RunnerEvent[], RunnerError>,
+        journaled?: JournalCommand
+    ): Promise<Result<WorkoutView, DomainError>> {
+        const result = run(a.runner)
+        if (!result.ok) return Result.err(result.error)
+        if (journaled) a.journal = WorkoutJournals.append(a.journal, journaled)
+        await this.apply(a, result.value, now, journaled !== undefined)
+        return Result.ok(this.render(a, now))
+    }
+
+    /** Logs finished sets, persists (crash-safe), then re-plans every side effect. */
+    private async apply(
+        a: Active,
+        events: readonly RunnerEvent[],
+        now: number,
+        journalChanged: boolean,
+        cueEvents: readonly RunnerEvent[] = events
+    ): Promise<void> {
+        let session = a.session
+        let changed = journalChanged
+        for (const event of events) {
+            if (event.type === 'setCompleted') {
+                const set = event.set
+                const logged = session.setLogs.some(
+                    (l) =>
+                        l.setPieceId === set.setPieceId &&
+                        l.setIndex === set.cursor.set
+                )
+                if (logged) continue
+                const log = SetLogs.create({
+                    sessionId: session.id,
+                    exerciseId: set.exerciseId,
+                    setPieceId: set.setPieceId,
+                    setIndex: set.cursor.set,
+                    achieved: set.achieved,
+                    target: set.target,
+                    targetType: set.targetType,
+                    countedBy: set.countedBy,
+                    corrections: set.corrections,
+                    ...(set.range !== undefined ? { range: set.range } : {}),
+                    ...(set.avgHz !== undefined ? { avgHz: set.avgHz } : {}),
+                    ...(set.adjusted ? { adjusted: true } : {}),
+                    startedAt: set.startedAt,
+                    endedAt: set.endedAt,
+                }).unwrap()
+                session = session.recordSet(log).unwrap()
+                changed = true
+            }
+            if (event.type === 'finished') {
+                a.finished = event
+                if (!session.isFinished) {
+                    session = session.finish(event.at).unwrap()
+                    changed = true
+                }
+            }
+        }
+        a.session = session
+        if (changed) await this.persist(a)
+        await this.effects(a, cueEvents, now)
+    }
+
+    private async persist(a: Active): Promise<void> {
+        const { session, journal } = a
+        await this.deps.uow.run(async (repos) => {
+            await repos.sessions.save(session)
+            if (session.isFinished)
+                await repos.settings.delete(SettingKeys.workoutJournal)
+            else
+                await repos.settings.set(
+                    SettingKeys.workoutJournal,
+                    WorkoutJournals.serialize(journal)
+                )
+        })
+    }
+
+    private async effects(
+        a: Active,
+        events: readonly RunnerEvent[],
+        now: number
+    ): Promise<void> {
+        const { audio, notifications, liveActivity, keepAwake } = this.deps
+        const finished = a.session.isFinished
+        if (events.length > 0) {
+            if (a.voice) {
+                await audio.cancelScheduled()
+                const cues = a.planner.plan(events, now)
+                if (cues.length > 0) await audio.schedule(cues)
+            }
+            await notifications.cancelByPrefix(PHASE_END_ID_PREFIX)
+            if (!finished) {
+                const planned = this.schedule.plan(a.runner, now)
+                if (planned.length > 0) await notifications.schedule(planned)
+            }
+            const state = this.projection.project(a.runner, now)
+            if (state) {
+                if (!a.liveStarted) {
+                    a.liveStarted = true
+                    await liveActivity.start(state)
+                    if (finished) await liveActivity.end(state)
+                } else if (finished) await liveActivity.end(state)
+                else await liveActivity.update(state)
+            }
+        }
+        await this.syncCounting(a)
+        if (finished && a.usesCamera) await keepAwake.deactivate(KEEP_AWAKE_TAG)
+        this.notify(a, now)
+    }
+
+    /** Camera on only during camera work (thermal budget); one tracker or tally per set. */
+    private async syncCounting(a: Active): Promise<void> {
+        const phase = a.runner.phase
+        const work =
+            phase.kind === 'work'
+                ? phase
+                : phase.kind === 'paused' && phase.previous.kind === 'work'
+                  ? phase.previous
+                  : undefined
+        const item = work ? a.runner.program.item(work.cursor.item) : undefined
+        const cursor = work?.cursor
+        if (item?.mode === 'camera' && cursor) {
+            if (!a.camera || !sameCursor(a.camera.cursor, cursor)) {
+                const template = a.templates.get(item.exercise.id)
+                const target = this.targetReps(a, cursor) ?? 0
+                if (template)
+                    a.camera = {
+                        cursor,
+                        target,
+                        tracker: new CameraSetTracker(
+                            template,
+                            target,
+                            this.options.camera,
+                            { rateMonitor: a.rateMonitor }
+                        ),
+                    }
+            }
+        } else {
+            a.camera = undefined
+        }
+        if (item?.mode === 'manual' && cursor) {
+            if (!a.manual || !sameCursor(a.manual.cursor, cursor))
+                a.manual = { cursor, count: 0, corrections: 0 }
+        } else {
+            a.manual = undefined
+        }
+        const wantPose = a.camera !== undefined && phase.kind === 'work'
+        if (wantPose && !a.poseRunning) {
+            a.poseRunning = true
+            await this.deps.pose.start(this.onFrame)
+        } else if (!wantPose && a.poseRunning) {
+            a.poseRunning = false
+            await this.deps.pose.stop()
+        }
+    }
+
+    /** Frames arrive from the native module; counting is synchronous and cheap. */
+    private readonly onFrame = (frame: PoseFrame): void => {
+        const a = this.active
+        const camera = a?.camera
+        if (!a || !camera || a.runner.phase.kind !== 'work') return
+        this.onTrackerEvents(a, camera, camera.tracker.ingest(frame))
+    }
+
+    private onTrackerEvents(
+        a: Active,
+        camera: CameraSet,
+        events: readonly TrackerEvent[]
+    ): void {
+        if (events.length === 0) return
+        const cues: VoiceCue[] = []
+        let stopped = false
+        for (const event of events) {
+            if (event.type === 'rep' || event.type === 'adjusted')
+                cues.push(...a.planner.forRep(event.count, camera.target))
+            if (event.type === 'tapped')
+                cues.push(...a.planner.forRep(event.count, camera.target))
+            if (event.type === 'status' && event.status === 'outOfFrame')
+                cues.push(a.planner.outOfFrame())
+            if (event.type === 'rate' && event.to === 'fallback')
+                cues.push(a.planner.cameraFallback())
+            if (event.type === 'stopped') stopped = true
+        }
+        if (a.voice && cues.length > 0)
+            this.background(this.deps.audio.playNow(cues))
+        if (stopped)
+            this.background(
+                this.serial(() => this.completeCameraSet(a, camera))
+            )
+        this.notify(a, this.deps.clock.now())
+    }
+
+    /** The camera stopped the set by itself (target reached or the user went idle). */
+    private async completeCameraSet(
+        a: Active,
+        camera: CameraSet
+    ): Promise<Result<WorkoutView, DomainError>> {
+        const now = this.deps.clock.now()
+        if (this.active !== a || a.camera !== camera)
+            return Result.ok(this.render(a, now))
+        const outcome = this.outcomeOf(a, now, undefined)
+        if (!outcome) return Result.ok(this.render(a, now))
+        return this.command(a, now, (r) => r.completeSet(outcome, now), {
+            type: 'completeSet',
+            at: now,
+            outcome,
+        })
+    }
+
+    /** What the current camera or manual set achieved; `undefined` for timer sets. */
+    private outcomeOf(
+        a: Active,
+        now: number,
+        override: number | undefined
+    ): SetOutcome | undefined {
+        if (a.camera) {
+            const tracker = a.camera.tracker
+            tracker.stop(now)
+            const counted = tracker.result()
+            const achieved = override ?? counted.achieved
+            return {
+                achieved,
+                countedBy: counted.countedBy,
+                corrections:
+                    counted.corrections + Math.abs(achieved - counted.achieved),
+                ...(counted.range !== undefined
+                    ? { range: counted.range }
+                    : {}),
+                ...(counted.avgHz !== undefined
+                    ? { avgHz: counted.avgHz }
+                    : {}),
+                ...(counted.startedAt !== undefined
+                    ? { startedAt: counted.startedAt }
+                    : {}),
+            }
+        }
+        if (a.manual) {
+            return {
+                achieved: override ?? a.manual.count,
+                countedBy: 'manual',
+                corrections: a.manual.corrections,
+            }
+        }
+        return undefined
+    }
+
+    private targetReps(a: Active, cursor: Cursor): number | undefined {
+        const target = a.runner.program.item(cursor.item)?.dose.target
+        return target?.type === 'reps' ? target.reps : undefined
+    }
+
+    private render(a: Active, now: number): WorkoutView {
+        const snap = a.runner.snapshot(now)
+        const item = snap.item
+        const counting =
+            a.camera && snap.cursor && sameCursor(a.camera.cursor, snap.cursor)
+                ? a.camera
+                : undefined
+        const manual =
+            a.manual && snap.cursor && sameCursor(a.manual.cursor, snap.cursor)
+                ? a.manual
+                : undefined
+        const phase = a.runner.phase
+        const timed =
+            phase.kind === 'prepare' ||
+            phase.kind === 'rest' ||
+            (phase.kind === 'work' && phase.endsAt !== undefined)
+                ? phase.endsAt
+                : undefined
+        return {
+            sessionId: a.session.id,
+            phase: snap.phase,
+            ...(item
+                ? {
+                      exerciseId: item.exercise.id,
+                      exerciseName: item.exercise.name,
+                      mode: item.mode,
+                      target: item.dose.target,
+                      ...(item.adjustment !== undefined
+                          ? { adjustment: item.adjustment }
+                          : {}),
+                  }
+                : {}),
+            ...(snap.setNumber !== undefined
+                ? { setNumber: snap.setNumber }
+                : {}),
+            ...(snap.setsInItem !== undefined
+                ? { setsInItem: snap.setsInItem }
+                : {}),
+            ...(timed !== undefined ? { endsAt: timed } : {}),
+            ...(snap.remainingMs !== undefined
+                ? { remainingMs: snap.remainingMs }
+                : {}),
+            ...(snap.progress !== undefined ? { progress: snap.progress } : {}),
+            ...(counting
+                ? {
+                      count: counting.tracker.count,
+                      tracking: counting.tracker.trackingStatus,
+                      rateLevel: counting.tracker.rateLevel,
+                      tapCounting: counting.tracker.isTapCounting,
+                  }
+                : {}),
+            ...(manual ? { count: manual.count } : {}),
+            completedSets: snap.completedSets,
+            plannedSets: snap.plannedSets,
+            minimal: a.session.minimal,
+            trialRequired: a.trialRequired,
+            ...(a.finished
+                ? {
+                      finished: {
+                          reason: a.finished.reason,
+                          completedSets: a.finished.completedSets,
+                          metSets: a.finished.metSets,
+                          plannedSets: a.finished.plannedSets,
+                      },
+                  }
+                : {}),
+        }
+    }
+
+    private notify(a: Active, now: number): void {
+        if (this.listeners.size === 0) return
+        const view = this.render(a, now)
+        for (const listener of this.listeners) listener({ type: 'view', view })
+    }
+
+    private background(work: Promise<unknown>): void {
+        work.catch((error: unknown) => {
+            for (const listener of this.listeners)
+                listener({ type: 'error', error })
+        })
+    }
+
+    private serial<T>(work: () => Promise<T>): Promise<T> {
+        const next = this.queue.then(work, work)
+        this.queue = next.catch(() => undefined)
+        return next
+    }
+}
+
+function toJournalItem(item: ProgramItem): JournalItem {
+    return {
+        exerciseId: item.exercise.id,
+        setPieceId: item.setPiece.id,
+        mode: item.mode,
+        dose: item.dose,
+        ...(item.adjustment !== undefined
+            ? { adjustment: item.adjustment }
+            : {}),
+    }
+}
+
+/** Re-applies one journaled command; the runner is deterministic, so state matches. */
+function replay(runner: WorkoutRunner, command: JournalCommand): void {
+    switch (command.type) {
+        case 'start':
+            runner.start(command.at)
+            return
+        case 'completeSet':
+            runner.completeSet(command.outcome, command.at)
+            return
+        case 'skip':
+            runner.skip(command.at)
+            return
+        case 'pause':
+            runner.pause(command.at)
+            return
+        case 'resume':
+            runner.resume(command.at)
+            return
+        case 'end':
+            runner.end(command.at)
+    }
+}
+
+function notRunning(): ApplicationError {
+    return new ApplicationError('workout.not_running', 'No workout is running')
+}
+
+function notCounting(): ApplicationError {
+    return new ApplicationError(
+        'workout.not_counting',
+        'No camera or manual set is being counted now'
+    )
+}
+
+function running(): ApplicationError {
+    return new ApplicationError(
+        'workout.already_running',
+        'A workout is already running'
+    )
+}

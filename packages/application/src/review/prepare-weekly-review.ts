@@ -1,0 +1,324 @@
+import { AiPlanningService, type AiFallbackReason } from '@yo/ai'
+import {
+    FirstWeekPlanner,
+    WeeklyFeedbackComposer,
+    WeeklyReviewComposer,
+    type Rings,
+    type WeeklyFeedback,
+    type WeeklyReview,
+} from '@yo/coach'
+import {
+    ExerciseLibrary,
+    Result,
+    WeekPlan,
+    emptyWeekDays,
+    libraryExerciseId,
+    type Clock,
+    type DomainError,
+    type Exercise,
+    type ExerciseId,
+    type GoalHistory,
+    type IdGenerator,
+    type LocalDate,
+    type MotionTemplate,
+    type PlanId,
+    type SetPiece,
+    type SetPieceId,
+    type UserProfile,
+    WEEKDAYS,
+} from '@yo/domain'
+import type { LlmClientFactory } from '../ports/llm'
+import { isAiProvider } from '../ports/llm'
+import type { Repositories } from '../ports/repositories'
+import { ApplicationError, AppErrors } from '../shared/errors'
+import { SettingKeys } from '../shared/setting-keys'
+import type { Outcome, UseCase } from '../shared/use-case'
+import { ReviewContextLoader, type ReviewContext } from './review-context'
+import { WeeklyReviewSchedule } from './weekly-review-schedule'
+
+/**
+ * Next week's proposal as the 주간 리뷰 screen shows it. Nothing is stored until the
+ * user accepts it (`AcceptWeeklyReview`) or keeps this week's goals
+ * (`KeepCurrentGoals`). To change a goal first, use `EditGoal` with
+ * `effectiveFrom: weekStart`, then prepare the review again: the rule engine keeps the
+ * user's own goal (except against pain).
+ */
+export interface ReviewProposal {
+    readonly reviewedPlanId: PlanId
+    /** Start of the proposed week. */
+    readonly weekStart: LocalDate
+    /** The rule engine's review: diffs with one-line reasons, adherence, plateaus. */
+    readonly review: WeeklyReview
+    /** The proposed plan (status `proposed`). */
+    readonly plan: WeekPlan
+    /** Goal versions to store on acceptance (invariant 4). */
+    readonly newGoals: readonly SetPiece[]
+    /** Only for a restart week: library exercises and templates the user did not have. */
+    readonly newExercises: readonly Exercise[]
+    readonly newTemplates: readonly MotionTemplate[]
+    /** Rings of the reviewed week. */
+    readonly rings: Rings
+    /** Three sentences (AI-worded when connected) plus one line per exercise. */
+    readonly feedback: WeeklyFeedback
+    readonly source: 'rules' | 'ai'
+    /** Why the rule engine's plan was used although AI is connected. */
+    readonly aiFallback?: AiFallbackReason['kind']
+    /** Model-written reason per exercise (AI only). */
+    readonly aiReasons: ReadonlyMap<ExerciseId, string>
+    /** Every exercise stopped for pain: a gentle restart week without them. */
+    readonly restart?: {
+        readonly reason: string
+        readonly excluded: readonly ExerciseId[]
+    }
+}
+
+export interface PrepareReviewInput {
+    /** Ask the connected AI to place the week and word the feedback (default true). */
+    readonly useAi?: boolean
+}
+
+type Deps = {
+    readonly repos: Pick<
+        Repositories,
+        | 'plans'
+        | 'exercises'
+        | 'setPieces'
+        | 'sessions'
+        | 'profile'
+        | 'settings'
+    >
+    readonly clock: Clock
+    readonly ids: IdGenerator
+    /** Absent: AI planning is not available in this build. */
+    readonly llm?: LlmClientFactory
+}
+
+/**
+ * "주간 리뷰" (spec flow 4): on the week's last day, the rule engine reviews the week
+ * (WeeklyReviewComposer) and proposes next week with explained changes; the connected
+ * AI may re-place it and word the feedback, never exceeding the rule engine
+ * (AiPlanningService falls back to the rules on any failure). If every exercise had to
+ * stop for pain, a gentle restart week is built without them (FirstWeekPlanner), so the
+ * coach never goes silent.
+ */
+export class PrepareWeeklyReview implements UseCase<
+    PrepareReviewInput,
+    ReviewProposal
+> {
+    private readonly schedule: WeeklyReviewSchedule
+    private readonly loader: ReviewContextLoader
+    private readonly composer = new WeeklyReviewComposer()
+    private readonly feedback = new WeeklyFeedbackComposer()
+
+    constructor(private readonly deps: Deps) {
+        this.schedule = new WeeklyReviewSchedule(deps.repos.plans)
+        this.loader = new ReviewContextLoader(deps.repos)
+    }
+
+    async execute(input: PrepareReviewInput = {}): Outcome<ReviewProposal> {
+        const { repos, clock, ids } = this.deps
+        const profile = await repos.profile.get()
+        if (!profile) return Result.err(AppErrors.notOnboarded())
+        const plan = await this.schedule.due(clock.today())
+        if (!plan)
+            return Result.err(
+                new ApplicationError(
+                    'review.not_due',
+                    'No week is waiting for its review'
+                )
+            )
+        const context = await this.loader.load(plan)
+        const composed = this.composer.compose(context.input, ids)
+        if (!composed.ok) return Result.err(composed.error)
+        const review = composed.value
+        const feedback = this.feedback.compose(
+            review,
+            context.rings,
+            context.input.histories
+        )
+        const base = {
+            reviewedPlanId: plan.id,
+            weekStart: review.nextWeekStart,
+            review,
+            rings: context.rings,
+            feedback,
+            aiReasons: new Map<ExerciseId, string>(),
+        }
+        if (review.restart) {
+            const restart = this.restartWeek(profile, review, context)
+            if (!restart.ok) return Result.err(restart.error)
+            return Result.ok({
+                ...base,
+                ...restart.value,
+                source: 'rules',
+                restart: review.restart,
+            })
+        }
+        const rules = {
+            ...base,
+            plan: review.proposedPlan,
+            newGoals: review.newGoals,
+            newExercises: [],
+            newTemplates: [],
+        }
+        if (input.useAi === false)
+            return Result.ok({ ...rules, source: 'rules' })
+        const client = await this.client()
+        if (!client) return Result.ok({ ...rules, source: 'rules' })
+        const outcome = await new AiPlanningService(client).plan({
+            review,
+            profile,
+            exercises: context.input.exercises,
+            histories: context.input.histories,
+            recentAdherence: context.recentAdherence,
+            templateFeedback: feedback.sentences,
+        })
+        return Result.ok({
+            ...rules,
+            plan: outcome.plan,
+            feedback: {
+                ...feedback,
+                sentences: outcome.feedback as WeeklyFeedback['sentences'],
+            },
+            aiReasons: outcome.reasons,
+            source: outcome.source,
+            ...(outcome.source === 'rules'
+                ? { aiFallback: outcome.reason.kind }
+                : {}),
+        })
+    }
+
+    private async client() {
+        const { repos, llm } = this.deps
+        if (!llm) return undefined
+        const provider = await repos.settings.get(SettingKeys.aiProvider)
+        if (!provider || !isAiProvider(provider)) return undefined
+        const model = await repos.settings.get(SettingKeys.aiModel)
+        return llm.create(provider, model)
+    }
+
+    /**
+     * A gentle week from the library without the exercises that hurt. Exercises the user
+     * already has keep their identity and history: their goal gets a new version at the
+     * beginner dose instead of a second first version (invariant 4).
+     */
+    private restartWeek(
+        profile: UserProfile,
+        review: WeeklyReview,
+        context: ReviewContext
+    ): Result<
+        Pick<
+            ReviewProposal,
+            'plan' | 'newGoals' | 'newExercises' | 'newTemplates'
+        >,
+        DomainError
+    > {
+        const { ids } = this.deps
+        const excluded = new Set(review.restart?.excluded ?? [])
+        const library = new ExerciseLibrary(
+            new ExerciseLibrary()
+                .all()
+                .filter((e) => !excluded.has(libraryExerciseId(e.key)))
+        )
+        const week = new FirstWeekPlanner(library).plan(
+            profile,
+            review.nextWeekStart,
+            ids
+        )
+        if (!week.ok)
+            // Nothing safe is left: the empty week stands, with the advice to see a
+            // professional that the review's reason already carries.
+            return Result.ok({
+                plan: review.proposedPlan,
+                newGoals: [],
+                newExercises: [],
+                newTemplates: [],
+            })
+        const reason = review.restart?.reason ?? '다시 가볍게 시작해요.'
+        const newGoals: SetPiece[] = []
+        const newExercises: Exercise[] = []
+        const newTemplates: MotionTemplate[] = []
+        const pieceFor = new Map<SetPieceId, SetPieceId>()
+        for (const piece of week.value.setPieces) {
+            const known = context.exerciseById.get(piece.exerciseId)
+            const history = context.input.histories.get(piece.exerciseId)
+            const base = history?.latest()
+            if (!known || !history || !base) {
+                const made = week.value.exercises.find(
+                    (e) => e.id === piece.exerciseId
+                )
+                if (made && !known) newExercises.push(made)
+                newTemplates.push(
+                    ...week.value.templates.filter(
+                        (t) => t.exerciseId === piece.exerciseId && !known
+                    )
+                )
+                newGoals.push(piece)
+                pieceFor.set(piece.id, piece.id)
+                continue
+            }
+            const revised = restartGoal(
+                history,
+                base,
+                piece,
+                known,
+                review.nextWeekStart,
+                reason,
+                ids
+            )
+            if (!revised.ok) return Result.err(revised.error)
+            newGoals.push(revised.value)
+            pieceFor.set(piece.id, revised.value.id)
+        }
+        const days = emptyWeekDays()
+        for (const day of WEEKDAYS)
+            days[day] = week.value.plan.setPiecesOn(day).flatMap((id) => {
+                const mapped = pieceFor.get(id)
+                return mapped ? [mapped] : []
+            })
+        const plan = WeekPlan.create({
+            ...week.value.plan.toProps(),
+            weekStart: review.nextWeekStart,
+            days,
+            rationale: reason,
+        })
+        if (!plan.ok) return Result.err(plan.error)
+        return Result.ok({
+            plan: plan.value,
+            newGoals,
+            newExercises,
+            newTemplates,
+        })
+    }
+}
+
+function restartGoal(
+    history: GoalHistory,
+    base: SetPiece,
+    beginner: SetPiece,
+    exercise: Exercise,
+    validFrom: LocalDate,
+    reason: string,
+    ids: IdGenerator
+) {
+    const target =
+        beginner.target.type === 'reps' && !exercise.isMotionCapable()
+            ? {
+                  type: 'time' as const,
+                  seconds: Math.max(10, beginner.target.reps * 3),
+              }
+            : beginner.target
+    return history.revise(
+        base,
+        ids.next<'SetPiece'>('sp'),
+        { sets: beginner.sets, target, restSec: beginner.restSec },
+        {
+            validFrom: base.validFrom.isAfter(validFrom)
+                ? base.validFrom
+                : validFrom,
+            source: 'rule',
+            reason,
+        },
+        exercise
+    )
+}
