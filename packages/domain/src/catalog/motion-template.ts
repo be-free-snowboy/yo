@@ -49,16 +49,34 @@ export class MotionTemplate implements MotionTemplateProps {
     declare readonly version: number
     declare readonly view: CameraView
     declare readonly fps: number
-    declare readonly frames: Float32Array
     declare readonly signal: SignalSpec
     declare readonly thresholds: RepThresholds
     declare readonly restSide: RestSide
     declare readonly repMs: RepDurationRange
     declare readonly refRange: number
 
+    /** Private copy: a typed array cannot be frozen, so it is never handed out. */
+    readonly #frames: Float32Array
+
     private constructor(props: MotionTemplateProps) {
-        Object.assign(this, props)
+        const { frames, ...rest } = props
+        Object.assign(this, rest)
+        this.#frames = frames
         Object.freeze(this)
+    }
+
+    /** A copy of the reference frames (trial #1 m6: the template stays immutable). */
+    get frames(): Float32Array {
+        return new Float32Array(this.#frames)
+    }
+
+    /**
+     * A starter template (no recorded frames, generic thresholds) must be calibrated by
+     * the 5-rep trial before it counts a workout: uncalibrated, it can count noise on
+     * other bodies (trial #2, m8). The trial's result is saved as the next version.
+     */
+    isStarter(): boolean {
+        return this.#frames.length === 0
     }
 
     static create(
@@ -105,7 +123,7 @@ export class MotionTemplate implements MotionTemplateProps {
     }
 
     get frameCount(): number {
-        return this.frames.length / FRAME_SIZE
+        return this.#frames.length / FRAME_SIZE
     }
 
     /** A new version for the same exercise (re-enrollment keeps history). */

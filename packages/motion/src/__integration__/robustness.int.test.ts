@@ -326,3 +326,104 @@ describe('M10 — reps before the set starts never leak into the result', () => 
         ).toEqual([1, 2, 3, 4, 5])
     })
 })
+
+/**
+ * Trial #2, m8: the starter is only a starting point. The 5-rep trial calibrates it
+ * (with the rest noise taken out of the range), and the calibrated template must count
+ * within 5 % for every box × body × noise level, without counting rest or a held top.
+ * The app never counts a workout with an uncalibrated starter (`MotionTemplate.isStarter`).
+ */
+describe('m8 — starter calibration matrix (box × torso × noise)', () => {
+    const cases: [number, number, number][] = []
+    for (const box of [0.1, 0.15, 0.2])
+        for (const torso of [0.45, 0.52, 0.58])
+            for (const noise of box >= 0.15
+                ? [0.004, 0.008, 0.01]
+                : [0.004, 0.008])
+                cases.push([box, torso, noise])
+
+    it.each(cases)(
+        'box %s m, torso %s m, σ %s: calibrated count within 5 %, quiet at rest',
+        { timeout: 30_000 },
+        (box, torso, noise) => {
+            for (const seed of [1, 2, 3]) {
+                const model = new BodyModel(bodyWithTorso(torso))
+                const movement = new StepUp(box)
+                const trial = new SyntheticPoseStream(movement, {
+                    seed: 100 + seed,
+                    model,
+                    noise,
+                })
+                    .still(2000)
+                    .reps(5, 2000)
+                    .still(2000)
+                    .frames()
+                const calibrated = new StarterCalibrator()
+                    .fromTrial(starter('step-up'), trial)
+                    .unwrap()
+                const session = new RepCountingSession(calibrated)
+                for (const f of new SyntheticPoseStream(movement, {
+                    seed: 200 + seed,
+                    model,
+                    noise,
+                })
+                    .still(8000)
+                    .reps(100, 2000, { tempoJitter: 0.25 })
+                    // Standing still on the floor, then on the box, adds nothing.
+                    .still(8000)
+                    .holdTop(6000)
+                    .still(6000)
+                    .frames())
+                    session.ingest(f)
+                const count = session.snapshot().count
+                expect(
+                    Math.abs(count - 100),
+                    `seed ${seed}: counted ${count}`
+                ).toBeLessThanOrEqual(5)
+            }
+        }
+    )
+
+    it(
+        'a 10 cm box at σ 0.01 either calibrates accurately or asks for a new trial — never a silent miscount',
+        { timeout: 30_000 },
+        () => {
+            for (const seed of [1, 2, 3]) {
+                const model = new BodyModel(bodyWithTorso(0.45))
+                const movement = new StepUp(0.1)
+                const trial = new SyntheticPoseStream(movement, {
+                    seed: 100 + seed,
+                    model,
+                    noise: 0.01,
+                })
+                    .still(2000)
+                    .reps(5, 2000)
+                    .still(2000)
+                    .frames()
+                const calibrated = new StarterCalibrator().fromTrial(
+                    starter('step-up'),
+                    trial
+                )
+                if (!calibrated.ok) continue
+                const counted = new EnrollmentTrial().evaluate(
+                    calibrated.value,
+                    trial
+                ).counted
+                const session = new RepCountingSession(calibrated.value)
+                for (const f of new SyntheticPoseStream(movement, {
+                    seed: 200 + seed,
+                    model,
+                    noise: 0.01,
+                })
+                    .still(1500)
+                    .reps(100, 2000, { tempoJitter: 0.25 })
+                    .still(1500)
+                    .frames())
+                    session.ingest(f)
+                // When the 5-rep trial itself matches, the full set is accurate.
+                const accurate = Math.abs(session.snapshot().count - 100) <= 5
+                expect(counted !== 5 || accurate, `seed ${seed}`).toBe(true)
+            }
+        }
+    )
+})

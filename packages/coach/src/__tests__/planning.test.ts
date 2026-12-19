@@ -214,8 +214,8 @@ describe('FirstWeekPlanner — onboarding day and equipment (trial #2, M9, M10)'
             })
             const keys = planner.select(p).map((e) => e.key)
             expect(keys, goal).toContain('step-up')
-            for (const item of p.equipment) {
-                const possible = new ExerciseLibrary()
+            const usable = p.equipment.filter((item) =>
+                new ExerciseLibrary()
                     .all()
                     .some(
                         (e) =>
@@ -223,14 +223,11 @@ describe('FirstWeekPlanner — onboarding day and equipment (trial #2, M9, M10)'
                             e.goals.includes(goal) &&
                             e.level <= (goal === 'rehab' ? 1 : 2)
                     )
-                if (possible)
-                    expect(
-                        planner
-                            .select(p)
-                            .some((e) => e.equipment.includes(item)),
-                        `${goal} ${item}`
-                    ).toBe(true)
-            }
+            )
+            const used = usable.filter((item) =>
+                planner.select(p).some((e) => e.equipment.includes(item))
+            )
+            expect(used, goal).toEqual(usable)
         }
         expect(
             planner.select(profile({ equipment: [] })).map((e) => e.key)

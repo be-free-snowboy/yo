@@ -35,6 +35,7 @@ export class StarterCalibrator {
         const enrollment = new MotionEnrollment({
             candidates: [starter.signal],
             minAmplitude: 0.04,
+            noiseCorrection: true,
         })
         const analyzed = enrollment.analyze(trialFrames, starter.view)
         if (!analyzed.ok) return Result.err(analyzed.error)

@@ -8,7 +8,7 @@ import {
     asId,
     emptyWeekDays,
 } from '../index'
-import { day, motionExercise, repsPiece } from './fixtures'
+import { day, motionExercise, repsPiece, template } from './fixtures'
 
 describe('GoalHistory.revise (trial #2, M11)', () => {
     it('stamps the next revision of the whole history, so a branch edit cannot collide', () => {
@@ -184,5 +184,19 @@ describe('Session pain per exercise (trial #2, M8)', () => {
         }).unwrap()
         expect(adjusted.adjusted).toBe(true)
         expect(log('ex-a', 'sp-a').adjusted).toBeUndefined()
+    })
+})
+
+describe('MotionTemplate immutability and starter flag (trial #1 m6, trial #2 m8)', () => {
+    it('never hands out its frames buffer, and knows when it is an uncalibrated starter', () => {
+        const recorded = template().unwrap()
+        const copy = recorded.frames
+        copy[0] = 42
+        expect(recorded.frames[0]).toBe(0)
+        expect(recorded.isStarter()).toBe(false)
+        expect(recorded.frameCount).toBe(2)
+        const starter = template({ frames: new Float32Array(0) }).unwrap()
+        expect(starter.isStarter()).toBe(true)
+        expect(starter.toProps().frames).toHaveLength(0)
     })
 })

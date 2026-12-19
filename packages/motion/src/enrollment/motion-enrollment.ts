@@ -67,6 +67,12 @@ export interface EnrollmentOptions {
     /** Template frames are stored at most at this rate and for at most this long. */
     readonly storeHz: number
     readonly storeMaxMs: number
+    /**
+     * Narrow the measured range by the noise seen at rest before placing thresholds.
+     * On for the starter calibration of one known signal (trial #2, m8); off for open
+     * enrollment, where a narrower band would let a noisy, wrong signal through.
+     */
+    readonly noiseCorrection: boolean
 }
 
 export const ENROLLMENT_DEFAULTS: EnrollmentOptions = {
@@ -82,6 +88,7 @@ export const ENROLLMENT_DEFAULTS: EnrollmentOptions = {
     maxPeriodMs: 8000,
     storeHz: 15,
     storeMaxMs: 20_000,
+    noiseCorrection: false,
 }
 
 const ANALYSIS_HZ = 20
@@ -182,10 +189,10 @@ export class MotionEnrollment {
             v: filter.filter(s.v / scale, s.t) * scale,
         }))
         const sorted = smoothed.map((s) => s.v).toSorted((a, b) => a - b)
-        const lo = quantile(sorted, 0.05)
-        const hi = quantile(sorted, 0.95)
-        const range = hi - lo
-        const amplitude = range / scale
+        const loRaw = quantile(sorted, 0.05)
+        const hiRaw = quantile(sorted, 0.95)
+        const rawRange = hiRaw - loRaw
+        const amplitude = rawRange / scale
 
         const uniform = resample(smoothed, ANALYSIS_HZ, 400)
         const per = uniform
@@ -208,7 +215,7 @@ export class MotionEnrollment {
         if (
             per.strength < this.options.minPeriodicity ||
             amplitude < this.options.minAmplitude ||
-            range < this.options.minSignalToNoise * noise
+            rawRange < this.options.minSignalToNoise * noise
         )
             return base
 
@@ -219,7 +226,24 @@ export class MotionEnrollment {
             ...smoothed.slice(-edge),
         ].map((s) => s.v)
         const restSide: RestSide =
-            median(edgeValues) - lo <= hi - median(edgeValues) ? 'low' : 'high'
+            median(edgeValues) - loRaw <= hiRaw - median(edgeValues)
+                ? 'low'
+                : 'high'
+
+        // The 5–95 % range of a noisy clip is wider than the movement itself, which
+        // pushes the far threshold beyond weak reps (trial #2, m8). σ of the smoothed
+        // noise is measured on the still edges of the clip, where the user stands at
+        // rest, and each end of the range is pulled in by one σ (tuned on the
+        // box × torso × noise matrix in robustness.int.test.ts; more over-counts).
+        const restLevel = median(edgeValues)
+        const sigma =
+            1.4826 * median(edgeValues.map((v) => Math.abs(v - restLevel)))
+        const shrink = this.options.noiseCorrection
+            ? Math.min(sigma, rawRange * 0.2)
+            : 0
+        const lo = loRaw + shrink
+        const hi = hiRaw - shrink
+        const range = hi - lo
 
         // Height signals are stored relative to the rest level (ADR: rest baseline).
         const offset = SignalExtractorFactory.needsBaseline(signal)

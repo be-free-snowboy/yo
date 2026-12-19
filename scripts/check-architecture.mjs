@@ -101,8 +101,20 @@ for (const pkg of readdirSync(packagesDir)) {
         )) {
             const spec = match[1] ?? match[2]
             if (spec.startsWith('@yo/')) {
-                const target = spec.slice(4).split('/')[0]
-                if (target !== pkg && !ALLOWED[pkg].includes(target) && !test) {
+                const [target, subpath] = spec.slice(4).split('/')
+                // Tests follow the same direction; they may additionally use a lower
+                // package's `testing` helpers (trial #2, m11).
+                const allowed =
+                    target === pkg ||
+                    (ALLOWED[pkg].includes(target) &&
+                        (!test ||
+                            subpath === undefined ||
+                            subpath === 'testing'))
+                const testOnly =
+                    test &&
+                    ALLOWED[pkg].includes(target) &&
+                    subpath === 'testing'
+                if (!allowed && !testOnly) {
                     violations.push(
                         `${rel}: imports ${spec} (not allowed for @yo/${pkg})`
                     )
