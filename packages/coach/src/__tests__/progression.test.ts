@@ -10,6 +10,7 @@ import {
 } from '@yo/domain'
 import {
     DEFAULT_PROGRESSION_POLICY,
+    progressionPolicyFor,
     GoalTrend,
     PlateauDetector,
     RuleChain,
@@ -782,5 +783,47 @@ describe('SoreAreaRule and EquipmentRule (trial #5, P6)', () => {
                 equipment: ['stepBox'],
             }).ruleId
         ).not.toBe('equipment')
+    })
+})
+
+describe('rehabilitation progression (FINAL F12: spec "초록 → 1~5% 늘림")', () => {
+    it('grows at most 5 % a week on average: 10 reps → +1 every second week', () => {
+        const rehab = progressionPolicyFor('rehab')
+        expect(progressionPolicyFor('fitness')).toBe(DEFAULT_PROGRESSION_POLICY)
+        const goal = reps(step(), 'g', 10, 2)
+        const done = ctx({ goal, sets: [12, 12], rpe: 5 })
+        // The fitness pace: an increase in the first week.
+        expect(chain.decide(done).action).toBe('increase')
+        // Rehab, first week at the goal: no increase.
+        expect(chain.decide({ ...done, policy: rehab }).action).not.toBe(
+            'increase'
+        )
+        // Rehab, second week at the goal: +1 (10 %, i.e. 5 % a week on average).
+        const later = ctx({ goal, sets: [12, 12], rpe: 5 })
+        const secondWeek = {
+            ...later,
+            week: { ...later.week, weekStart: goal.validFrom.addDays(7) },
+            policy: rehab,
+        }
+        expect(chain.decide(secondWeek).change?.target).toEqual({
+            type: 'reps',
+            reps: 11,
+        })
+        // A 60 s hold grows by 3 s (5 %), not 6 s.
+        const hold = SetPiece.forTime(asId('h'), exercise('plank'), 60, {
+            sets: 2,
+            restSec: 30,
+            validFrom: day(W1),
+            source: 'rule',
+        }).unwrap()
+        const held = ctx({
+            ex: exercise('plank'),
+            goal: hold,
+            sets: [60, 60],
+            rpe: 5,
+        })
+        expect(chain.decide({ ...held, policy: rehab }).change?.target).toEqual(
+            { type: 'time', seconds: 63 }
+        )
     })
 })

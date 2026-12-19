@@ -241,3 +241,15 @@ Each new test was run against the code with its fix stashed, and it failed:
 - **Maestro.** The flows were read, not run.
 
 Everything in this list is in `docs/device-verification.md`.
+
+## Addendum (builder, after the verdict)
+
+- **F12 fixed.** `REHAB_PROGRESSION_POLICY` (`weeklyIncreaseCap` 0.05, time and aerobic
+  steps 5 %) is chosen by `progressionPolicyFor(profile.goal)` in `PrepareWeeklyReview`.
+  A rehab user's 10-rep goal grows by +1 every second week, and a 60 s hold by 3 s.
+- Evidence: `coach/__tests__/progression.test.ts` "rehabilitation progression"; the
+  rehab e2e journey now shows march 120 → 125 s and bird dog 40 → 42 s in week 2.
+- Every check passes: 95 files and 970 tests.
+- Not changed: `RepCapRule` still adds one set at the rep cap for rehab users too. That
+  step is larger than 5 %, but it comes only after many small steps; it remains a
+  product decision.

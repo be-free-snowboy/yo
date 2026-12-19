@@ -570,6 +570,13 @@ export const IncreaseRule: ProgressionRule = {
                 smallStep(capped, amount, p.aerobicWeeklyCap, ctx)
             )
         }
+        if (p.weeklyIncreaseCap !== undefined) {
+            const capped = Math.floor(amount * (1 + p.weeklyIncreaseCap))
+            next = Math.min(
+                next,
+                smallStep(capped, amount, p.weeklyIncreaseCap, ctx)
+            )
+        }
         if (next <= amount) return undefined
         return decision(ctx, this.id, 'increase', reason, {
             change: { target: Targets.withAmount(goal.target, next) },

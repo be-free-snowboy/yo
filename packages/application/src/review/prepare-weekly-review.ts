@@ -2,6 +2,7 @@ import { AiPlanningService, type AiFallbackReason } from '@yo/ai'
 import {
     DEFAULT_PROGRESSION_POLICY,
     FirstWeekPlanner,
+    progressionPolicyFor,
     WeeklyFeedbackComposer,
     WeeklyReviewComposer,
     type ReviewInput,
@@ -134,7 +135,6 @@ export class PrepareWeeklyReview implements UseCase<
 > {
     private readonly schedule: WeeklyReviewSchedule
     private readonly loader: ReviewContextLoader
-    private readonly composer = new WeeklyReviewComposer()
     private readonly feedback = new WeeklyFeedbackComposer()
 
     constructor(private readonly deps: Deps) {
@@ -216,7 +216,9 @@ export class PrepareWeeklyReview implements UseCase<
         const layoutDays = await this.layoutDays(profile, context.input)
         const added = await PendingExercises.list(repos.settings)
         const weeksAway = await this.weeksAway(clock.today(), plan.weekStart)
-        const composed = this.composer.compose(
+        const composed = new WeeklyReviewComposer(
+            progressionPolicyFor(profile.goal)
+        ).compose(
             {
                 ...context.input,
                 ...(layoutDays ? { layoutDays } : {}),

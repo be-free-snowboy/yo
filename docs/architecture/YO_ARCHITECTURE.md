@@ -483,7 +483,10 @@ lose and keeps its dose. Sore areas and equipment changed in
 pain, "이번 주 목표 유지" keeps their removals and switches out, and a pain-paused exercise
 that no longer fits does not come back (trial #5, P6). The composer never throws.
 
-All thresholds live in one `ProgressionPolicy` value (settings-editable). Trends use a
+All thresholds live in one `ProgressionPolicy` value (settings-editable).
+`progressionPolicyFor(goal)` picks it: rehabilitation uses `REHAB_PROGRESSION_POLICY`, in
+which every increase stays within 5 % a week on average (`weeklyIncreaseCap`; the pain
+light's "green → 1–5 %"), so 10 reps grow by +1 every second week (FINAL, F12). Trends use a
 **Theil–Sen** estimator over the last 6 weekly volumes; `PlateauDetector` flags the
 longest trailing run (≥ 3 weeks, no skipped week) of near-zero slope that starts at the
 same level, and suggests a variant or a change to a timed goal. No non-linear model is

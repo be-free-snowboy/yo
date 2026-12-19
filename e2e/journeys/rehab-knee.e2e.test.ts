@@ -99,7 +99,7 @@ describe('journey: a rehab user with a sore knee (weeks 1–3)', () => {
         })
     })
 
-    it('Wed 12-02 — the 5-rep trial teaches the camera her wall push-up', async () => {
+    it('Wed 12-02 — the 5-rep trial teaches the camera the wall push-up', async () => {
         const trial = ok(
             await phone.app.motionTrial.execute({
                 exerciseId: ex('wall-push-up'),
@@ -262,9 +262,9 @@ describe('journey: a rehab user with a sore knee (weeks 1–3)', () => {
         expect(
             screen.items.map((i) => [i.exerciseId, i.target, i.mode])
         ).toEqual([
-            ['ex.march', { type: 'time', seconds: 130 }, 'timer'],
+            ['ex.march', { type: 'time', seconds: 125 }, 'timer'],
             ['ex.glute-bridge', { type: 'reps', reps: 10 }, 'manual'],
-            ['ex.bird-dog', { type: 'time', seconds: 44 }, 'timer'],
+            ['ex.bird-dog', { type: 'time', seconds: 42 }, 'timer'],
             ['ex.wall-push-up', { type: 'reps', reps: 10 }, 'camera'],
         ])
         const record = await workout(phone, start)
@@ -276,7 +276,7 @@ describe('journey: a rehab user with a sore knee (weeks 1–3)', () => {
         expect((await summary(record, 1)).verdict.light).toBe('green')
     })
 
-    it('Wed 12-09 — the glute bridge hurts: red, and she names it', async () => {
+    it('Wed 12-09 — the glute bridge hurts: red, and the user names it', async () => {
         phone.at('2026-12-08', '08:00')
         await answerMorningPain(phone, 1)
         phone.at('2026-12-09', '07:30')
@@ -292,7 +292,7 @@ describe('journey: a rehab user with a sore knee (weeks 1–3)', () => {
             reason: '통증 7/10이에요. 이 운동은 쉬고 전문가와 상담해 보세요.',
             seekAdvice: true,
         })
-        // "어느 운동이 아팠나요?" lists what she did.
+        // "어느 운동이 아팠나요?" lists what the user did.
         expect(red.askWhichExercises).toBe(true)
         expect(red.performedExercises.map((e) => e.name)).toEqual([
             '제자리 걷기',
