@@ -1,0 +1,49 @@
+{
+    "name": "@yo/motion",
+    "version": "0.0.0",
+    "description": "Pose landmarks to repetitions: normalization, signals, filtering, hysteresis counting, gates, enrollment.",
+    "license": "MIT",
+    "author": "be-free-snowboy",
+    "type": "module",
+    "sideEffects": false,
+    "private": true,
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/be-free-snowboy/yo.git",
+        "directory": "packages/motion"
+    },
+    "engines": {
+        "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
+    },
+    "files": [
+        "dist",
+        "src",
+        "!src/**/__tests__",
+        "!src/**/__integration__"
+    ],
+    "main": "./dist/index.js",
+    "module": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+        ".": {
+            "@yo/source": "./src/index.ts",
+            "import": {
+                "types": "./dist/index.d.ts",
+                "default": "./dist/index.js"
+            },
+            "require": {
+                "types": "./dist/index.d.cts",
+                "default": "./dist/index.cjs"
+            }
+        }
+    },
+    "scripts": {
+        "build": "tsdown",
+        "build:fast": "tsdown --no-dts",
+        "dev": "tsdown --watch --sourcemap",
+        "ts:typecheck": "tsc --noEmit -p tsconfig.json"
+    },
+    "dependencies": {
+        "@yo/domain": "workspace:*"
+    }
+}

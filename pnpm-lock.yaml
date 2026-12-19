@@ -57,9 +57,52 @@ importers:
         specifier: 5.0.5
         version: 5.0.5(@types/node@24.10.0)(@vitest/coverage-v8@5.0.5)(vite@8.3.4(@types/node@24.10.0)(yaml@2.9.1))
 
-  packages/core: {}
+  packages/ai:
+    dependencies:
+      '@yo/coach':
+        specifier: workspace:*
+        version: link:../coach
+      '@yo/domain':
+        specifier: workspace:*
+        version: link:../domain
+
+  packages/application:
+    dependencies:
+      '@yo/ai':
+        specifier: workspace:*
+        version: link:../ai
+      '@yo/coach':
+        specifier: workspace:*
+        version: link:../coach
+      '@yo/domain':
+        specifier: workspace:*
+        version: link:../domain
+      '@yo/motion':
+        specifier: workspace:*
+        version: link:../motion
+
+  packages/coach:
+    dependencies:
+      '@yo/domain':
+        specifier: workspace:*
+        version: link:../domain
 
   packages/domain: {}
+
+  packages/motion:
+    dependencies:
+      '@yo/domain':
+        specifier: workspace:*
+        version: link:../domain
+
+  packages/persistence:
+    dependencies:
+      '@yo/application':
+        specifier: workspace:*
+        version: link:../application
+      '@yo/domain':
+        specifier: workspace:*
+        version: link:../domain
 
 packages:
 

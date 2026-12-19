@@ -1,0 +1,384 @@
+# Yo Architecture
+
+> Status: **Authoritative.** This document is the single source of truth for what Yo
+> is, why it exists, and how its code is shaped. When code and this document disagree,
+> one of them is wrong: fix the code or amend this document in the same change.
+> Product authority: the approved spec "홈 트레이닝 코칭 앱 MVP 스펙" (snapshot in
+> [`docs/product/mvp-spec.md`](../product/mvp-spec.md)).
+
+---
+
+## 0. Purpose (the ontology of the product)
+
+**Yo is a coach that keeps leading you, without a gym.**
+(헬스장 없이도 나를 계속 이끌어 주는 코치)
+
+Everything in this repository exists to serve three pillars. A feature that does not
+strengthen at least one of them does not belong in Yo.
+
+| Pillar                                            | Meaning                                                                                                     | What it forces in code                                                                                                                                                                  |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **P1. Zero friction between intent and movement** | Wanting to work out and actually moving must be one tap apart; during a workout the phone is never touched. | Automatic rep counting, automatic set start/stop, wall-clock timers that survive locking, voice cues, automatic logging, action-plan reminders, a 5-minute minimum session.             |
+| **P2. Adapt to today's body**                     | The coach adjusts the plan to how you are today and to how you did last week.                               | Readiness check, rule-based weekly progression with one-line reasons, consistency-first scheduling, plateau detection, optional AI week planning that may never exceed the rule engine. |
+| **P3. Never let you get hurt**                    | Especially in rehabilitation, progress must stop the moment pain says so.                                   | Pain traffic light (red stops progression and removes the exercise), conservative increments, deload weeks, "not medical advice" notice, AI never sees raw pain numbers.                |
+
+Cross-cutting invariants (non-negotiable, enforced by types and tests):
+
+1. **Privacy by construction.** Camera video never leaves the device and is never
+   persisted; only normalized skeleton coordinates are stored. AI receives aggregates
+   only, pain only as a traffic-light colour. API keys live only in the OS secure
+   store and are never written to backups.
+2. **Explainability.** Every change to a target carries a one-line, human reason
+   (`"3세트 모두 여유 있게 달성"`). No opaque model decides numbers.
+3. **Rep targets require a motion template.** A `reps` target can only be created for
+   an exercise that has a motion template. This is a type-level rule, not a runtime
+   convention.
+4. **Goals are versioned, never overwritten.** A set piece change appends a new version
+   with `validFrom`, `source` and `reason`, so reports can show when and why.
+5. **Local-first.** The device database is the source of truth; no server is required
+   for any MVP feature.
+6. **Time is computed, not accumulated.** Remaining time is `deadline - now`, never a
+   ticking counter, so suspension, locking and process death cannot corrupt a workout.
+
+---
+
+## 1. System overview
+
+```
+                      ┌──────────────────────────────────────────────┐
+                      │                app/mobile                     │
+                      │  Expo Router screens · composition root ·     │
+                      │  platform adapters (sqlite, audio, camera,    │
+                      │  notifications, live activity, secure store)  │
+                      │  modules/yo-pose (Swift/Kotlin, MediaPipe)    │
+                      └───────┬───────────────────────┬──────────────┘
+                              │ uses                  │ renders with
+                      ┌───────▼──────────┐    ┌───────▼──────────┐
+                      │ @yo/application  │    │     @yo/ui        │
+                      │ use cases, ports │    │ Fitness-style     │
+                      └──┬────┬────┬─────┘    │ design system     │
+             ┌───────────┘    │    └───────┐  └──────────────────┘
+     ┌───────▼──────┐ ┌───────▼──────┐ ┌───▼──────────┐ ┌──────────────────┐
+     │  @yo/motion  │ │  @yo/coach   │ │   @yo/ai     │ │ @yo/persistence  │
+     │ pose → reps, │ │ session,     │ │ context,     │ │ SQL schema,      │
+     │ enrollment   │ │ progression, │ │ providers,   │ │ migrations,      │
+     │              │ │ wellbeing,   │ │ validation   │ │ repositories,    │
+     │              │ │ reporting    │ │              │ │ backup           │
+     └───────┬──────┘ └───────┬──────┘ └───┬──────────┘ └────────┬─────────┘
+             └────────────────┴──────┬─────┴─────────────────────┘
+                              ┌──────▼───────┐
+                              │  @yo/domain  │  shared kernel + entities
+                              └──────────────┘
+```
+
+### 1.1 Packages and the dependency rule
+
+| Package           | Path                   | Responsibility                                                                                                                                                                                                                                                                                                                      | May depend on             |
+| ----------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| `@yo/domain`      | `packages/domain`      | Shared kernel (`Result`, errors, ids, `LocalDate`, `Weekday`), value objects, entities and their invariants, exercise library.                                                                                                                                                                                                      | nothing                   |
+| `@yo/motion`      | `packages/motion`      | Pose landmark model, normalization, signals, One Euro filter, hysteresis rep counter, rep gates, inference-rate gate, set activity detection, motion enrollment and trial. Test fixtures (`@yo/motion/testing`) generate synthetic BlazePose streams.                                                                               | domain                    |
+| `@yo/coach`       | `packages/coach`       | Workout runner (wall-clock state machine), voice cue planning and the Korean cue catalogue, lock-screen projection, readiness, pain traffic light, minimum session, first-week planner, action-plan schedule, weekly progression rules, trend (Theil–Sen) and plateau, rings, calendar, records, muscle balance, feedback composer. | domain                    |
+| `@yo/ai`          | `packages/ai`          | Planning context (aggregates only), prompt and JSON schema, response validation and sanitization against the rule engine, provider clients (Anthropic, OpenAI, Gemini, OpenRouter) over an `HttpClient` port, OpenRouter OAuth PKCE.                                                                                                | domain, coach             |
+| `@yo/application` | `packages/application` | Use cases and the ports they need (repositories, clock, id generation, audio, notifications, live activity, keep-awake, secret store, backup files, LLM factory, logger). The only place where domain services are orchestrated with side effects.                                                                                  | domain, motion, coach, ai |
+| `@yo/persistence` | `packages/persistence` | `SqlDatabase` port, migration runner, schema, repository implementations of the application ports, backup export/import with versioned migration. Runs on `node:sqlite` in tests and `expo-sqlite` on device.                                                                                                                       | domain, application       |
+| `@yo/ui`          | `packages/ui`          | React Native design system modeled on Apple Fitness: tokens (colour, type, spacing, motion), activity rings, circular timer, big numerals, cards, buttons, segmented controls, steppers, list rows, haptics-aware pressables. No business logic.                                                                                    | react-native peers only   |
+| `@yo/mobile`      | `app/mobile`           | Expo SDK 58 app: Expo Router screens, composition root (DI), platform adapters, the `yo-pose` native module (VisionCamera v5 frame-processor plugin around MediaPipe Pose Landmarker Lite).                                                                                                                                         | everything above          |
+
+Rules (checked by `scripts/check-architecture.mjs` in CI):
+
+1. Dependencies point **downwards only** in the diagram. `@yo/domain` imports nothing.
+2. `@yo/domain`, `@yo/motion`, `@yo/coach` and `@yo/ai` are **pure**: no I/O, no
+   `Date.now()`, no `Math.random()`, no platform globals. Time and randomness enter
+   through arguments or ports.
+3. React, React Native and Expo are imported only by `@yo/ui` and `@yo/mobile`.
+4. Platform adapters live only in `app/mobile/src/adapters` (device) and
+   `packages/persistence` (SQL). Everything else is testable in plain Node.
+
+### 1.2 Design principles in code
+
+- **OOP with SOLID.** Behaviour lives in small classes with one reason to change
+  (SRP). Rules, signals, providers and cue catalogues are strategies behind interfaces
+  so new ones are added, not edited in (OCP). Implementations are substitutable for
+  their interfaces in tests (LSP). Ports are narrow and role-specific (ISP). Use cases
+  depend on ports, never on adapters; the composition root wires them (DIP).
+- **Errors are values.** Expected failures return `Result<T, DomainError>`; exceptions
+  are reserved for programmer errors (violated preconditions) and are never used for
+  control flow.
+- **Immutability.** Entities expose intention-revealing methods that return new
+  instances or explicit events; value objects are frozen.
+- **Determinism.** Every algorithm is a pure function of its inputs, so tests are exact
+  and replays reproduce bugs.
+- **Versioned data.** Database schema and backup format both carry versions and
+  forward-only migrations so a 10-year-old backup still restores.
+
+---
+
+## 2. Domain model (`@yo/domain`)
+
+### 2.1 Shared kernel
+
+| Type                                            | Notes                                                                                                                                   |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `Result<T, E>`                                  | `Result.ok`, `Result.err`, `map`, `flatMap`, `unwrapOr`, `match`.                                                                       |
+| `DomainError`                                   | `code` (stable, machine-readable), `message` (developer), optional `details`. Subclasses per subdomain.                                 |
+| `Id<Brand>`                                     | Branded string ids (`ExerciseId`, `TemplateId`, `SetPieceId`, `PlanId`, `SessionId`, `ActionPlanId`). Created by an `IdGenerator` port. |
+| `LocalDate`                                     | Calendar date (`YYYY-MM-DD`) with no time zone; arithmetic in days, `weekday()`, `startOfWeek(weekStartsOn)`.                           |
+| `Weekday`                                       | `'mon' … 'sun'`, ISO order.                                                                                                             |
+| `Rpe` (1–10), `PainScore` (0–10), `Ratio` (0–1) | Validated value objects.                                                                                                                |
+
+### 2.2 Entities and value objects
+
+The canonical shapes from the spec, with the invariants each one owns:
+
+- **`Exercise`** — `id, name, icon, kind ('motion'|'timer'), modality
+  ('strength'|'aerobic'|'isometric'|'mobility'), muscles[{group, weight}],
+  equipment[], motionTemplateId?, progression {repFloor, repCap, maxSets,
+  easierVariantId?, harderVariantId?}, contraindications[]`.
+  Invariant: `kind === 'motion'` ⇔ `motionTemplateId` is set. `isMotionCapable()` is a
+  type guard producing `MotionCapableExercise`.
+- **`MotionTemplate`** — `id, exerciseId, version, view ('front'|'side'), fps,
+  frames (Float32Array, frame × 33 × 3, normalized), signal {kind, joints, side},
+  thresholds {high, low}, restSide ('low'|'high'), repMs {min, max}, refRange`.
+  Invariants: `low < high`; `repMs.min < repMs.max`; frames length is a multiple of 99.
+  `restSide` is an addition to the spec so one counter handles both "rest low"
+  (step-up hip height) and "rest high" (squat knee angle) motions.
+- **`SetPiece`** (goal for one exercise) — `id, exerciseId, sets, target
+  ({type:'time', seconds} | {type:'reps', reps}), restSec, validFrom, source
+  ('user'|'rule'|'ai'), reason?`. Constructed only via
+  `SetPiece.forTime(exercise, …)` or `SetPiece.forReps(exercise: MotionCapableExercise, …)`
+  — the compiler rejects reps for timer exercises (invariant 3).
+  `revise(changes, {validFrom, source, reason})` returns a **new version** (invariant 4).
+- **`GoalHistory`** — ordered versions per exercise; `currentAt(date)`.
+- **`WeekPlan`** — `id, weekStart, days: Record<Weekday, SetPieceId[]>, status
+  ('proposed'|'active'|'archived'), rationale?`. Invariant: one active plan per week.
+- **`Session`** — `id, date, planId?, startedAt, endedAt?, rpe?, readiness?,
+  painAfter?, painNextMorning?, light?, minimal, setLogs[]`. (The spec's
+  `pain: 'none'|'mild'|'stop'` is superseded by the pain traffic light, as the spec's
+  "추가 기능" section states.)
+- **`SetLog`** — `sessionId, exerciseId, setPieceId, setIndex, achieved, countedBy
+  ('camera'|'timer'|'manual'), corrections, range?, avgHz?, startedAt, endedAt`.
+- **`ReadinessCheck`** — `sleep 1|2|3, fatigue 1|2|3, pain 0–10`.
+- **`ActionPlan`** — `id, weekday, time 'HH:mm', place`.
+- **`UserProfile`** — `goal ('rehab'|'fitness'|'strength'), availableDays, equipment,
+  soreAreas, weekStartsOn, locale, timeZone, voiceEnabled, medicalNoticeAcceptedAt`.
+
+### 2.3 Exercise library
+
+A curated, versioned library of starter exercises (step-up, squat, wall push-up, glute
+bridge, plank, side plank, bird dog, dead bug, calf raise, reverse lunge, wall sit,
+marching, …) with muscles (primary 1.0, secondary 0.5), equipment, easier/harder
+variants and contraindicated sore areas. Step-up and squat ship **starter motion
+signal specs** so a first workout can count reps after a 5-rep trial, before any
+reference video is recorded.
+
+---
+
+## 3. Motion pipeline (`@yo/motion`)
+
+Per frame: `PoseFrame → BodyNormalizer → SignalExtractor → OneEuroFilter →
+HysteresisRepCounter (+ RepGate, VisibilityGate) → RepEvent`, with
+`InferenceRateMonitor` watching the frame cadence.
+
+- **Landmarks.** MediaPipe BlazePose, 33 points, image coordinates (x, y ∈ [0,1],
+  y down) plus `visibility`. Indices are named constants (`Landmark.LEFT_HIP = 23` …).
+- **Normalization.** Origin at the hip midpoint (23, 24); scale by torso length
+  (shoulder midpoint 11/12 → hip midpoint); y flipped so "up" is positive. Removes
+  body size and camera distance. A frame is _usable_ only if every joint the signal
+  needs has `visibility ≥ 0.5`.
+- **Signals (strategy).** `AngleSignal` (angle at the middle of three joints, degrees),
+  `HeightSignal` (vertical position of a joint or joint midpoint in torso units),
+  `DistanceSignal` (distance between two joints in torso units). Side `'L' | 'R' | 'avg'`
+  maps left-side joint indices to their mirror.
+  _Step-up uses `HeightSignal` of the hip midpoint_ — but the hip midpoint is the
+  normalization origin, so heights are measured against the **ankle midpoint** frame of
+  reference (`HeightSignal` of hips relative to the lower of the two ankles, in torso
+  units). Documented here because it is the MVP's core signal.
+- **Filter.** One Euro filter (Casiez et al. 2012) with `minCutoff`, `beta`, `dCutoff`;
+  timestamps are real frame times, so variable frame rates are handled.
+- **Counter.** Two states plus `unknown` before the first decisive crossing. With
+  `restSide: 'low'` the signal leaves rest by crossing `high` and returns by crossing
+  `low`; a rep is counted **on return to rest**. `restSide: 'high'` mirrors it.
+  Values between the two thresholds never change state (hysteresis), so jitter at a
+  boundary cannot double-count.
+- **Gates.** A candidate rep is rejected if its duration is outside
+  `[repMs.min × 0.7, repMs.max × 1.5]` (`tooFast` / `tooSlow`), or if usable frames
+  were missing for more than 500 ms of it (`outOfFrame`, triggering the
+  "화면 안으로 들어와 주세요" prompt).
+- **10 Hz gate (`InferenceRateMonitor`).** Measures inferences in a sliding 2 s window.
+  Below 10 Hz for 3 s → `degrade` (lower input resolution, hide skeleton). Still below
+  for another 3 s → `fallback` (voice notice, tap counting; logs record
+  `countedBy: 'manual'`). Recovery requires 3 s above 12 Hz (hysteresis).
+- **Set activity (automatic start/stop).** `SetActivityDetector`: the ready pose
+  (all required joints visible, signal within the rest band and still for 1 s) starts
+  a 3 s countdown, then the set; the set stops when the target is reached or when no
+  rep progress and no movement occur for `idleStopMs` (default 6 s) after at least one
+  rep.
+- **Enrollment.** From a reference clip: extract and normalize frames, compute every
+  candidate signal, score each by periodicity (normalized autocorrelation peak in the
+  plausible rep-period band) × amplitude (robust p95 − p5 relative to the signal's
+  natural scale), pick the best, place thresholds at 30 % and 70 % of the robust range,
+  infer `restSide` from where the clip starts and ends, derive `repMs` from the detected
+  rep durations (`min × 0.6`, `max × 1.6`). A 5-rep trial replays the counter on live
+  frames; on mismatch `TrialAdvisor` proposes the next-best signal or a different view.
+  The raw clip is discarded; only normalized frames are kept.
+- **Accuracy budget.** Synthetic step-up streams with noise, jitter, tempo variation and
+  occlusion must count **100 reps with ≤ 5 % error** (spec week-1 gate) in the
+  integration suite; on-device validation is Phase 0 of the spec and is listed as a
+  manual gate in `docs/plan`.
+
+---
+
+## 4. Workout engine (`@yo/coach/session`)
+
+`WorkoutRunner` is a deterministic state machine over a `WorkoutProgram` (ordered
+items: exercise, set piece, mode `camera | timer`). Phases:
+`idle → prepare(3 s) → work → rest → … → finished`, plus `paused`.
+
+- **Wall clock.** Each phase stores its `startedAt` and (for timed phases) `deadline`.
+  `advance(now)` computes the state from timestamps and returns the ordered events that
+  happened since the last call — including whole sets that elapsed while the app was
+  suspended, which are logged automatically (invariant 6).
+- **Camera mode.** The work phase ends when the counter reaches the target, when
+  `SetActivityDetector` reports idle, or on manual `completeSet()`. `adjust(±1)` records
+  corrections.
+- **Timer mode.** The work phase ends at its deadline. Long-press anywhere toggles
+  pause; double long-press skips (UI concern, engine exposes `pause/resume/skip`).
+- **Voice cues.** `VoiceCuePlanner` turns runner events into `VoiceCue`s: set start
+  (`"플랭크, 2세트 시작. 40초."`), half, 10 s left, 3-2-1 + tick, rest (`"휴식 30초. 다음은
+  스텝업."`), rep counts (native Korean numerals 1–50), last 3 reps, finish (`"오늘 운동
+  끝. 목표 6개 중 6개 완료."`). Each cue resolves to **pre-rendered audio clip ids**
+  through a `CueCatalog` (Korean implementation first), because system speech synthesis
+  stops on a locked iPhone. Exercise-name clips are synthesized at registration.
+- **Lock screen.** `LockScreenProjection` maps state to a Live Activity payload
+  (`exercise, set m/n, phase, endsAt`) so the OS counts down natively.
+- **Notifications.** `PhaseEndSchedule` lists phase-end instants to pre-schedule as
+  local notifications (re-planned on pause/resume/skip), so sound and vibration fire
+  even if the process is gone.
+
+## 5. Wellbeing and planning (`@yo/coach`)
+
+- **Readiness check (P2).** Three taps → `ReadinessAssessment` (`good | caution |
+  poor`). `caution`: −1 set on strength items (min 1). `poor` or pain ≥ 5: also swap to
+  the easier variant where one exists and offer the minimum session.
+- **Pain traffic light (P3).** Policy (configurable, defaults from the Shirley Ryan
+  AbilityLab pain-monitoring model): pain after ≤ 2 and back to baseline next morning →
+  **green** (continue, may increase 1–5 %); 3–5, or not back to baseline → **yellow**
+  (hold); > 5, or next-morning pain higher than after the session by ≥ 2 → **red** (stop
+  progression, exclude from next week, show "전문가 상담" guidance).
+- **Minimum session (P1).** `MinimumSessionBuilder` compresses today's plan into ≤ 5
+  minutes (one set each, scaled targets, short rests, highest-priority exercises
+  first). It counts for the consistency ring and is flagged `minimal`.
+- **First-week planner.** From goal, available days, equipment and sore areas: pick
+  library exercises (filtering contraindications and missing equipment), beginner
+  targets, 2–3 training days for beginners (ACSM), balanced muscle coverage.
+- **Action plans (P1).** `ActionPlanSchedule` yields upcoming local reminder instants
+  for "weekday + time + place"; the adapter converts local times with the user's time
+  zone (DST-safe).
+
+## 6. Progression (`@yo/coach/progression`)
+
+Weekly, per exercise, an ordered **rule chain** (Chain of Responsibility; first match
+wins) turns last week's `ExerciseWeekRecord` into a `ProgressionDecision {action, next
+SetPiece draft, reason, ruleId}`:
+
+| Order | Rule                  | Condition                                    | Action                                                    |
+| ----- | --------------------- | -------------------------------------------- | --------------------------------------------------------- |
+| 1     | `PainRedRule`         | light red                                    | remove / easier variant, progression stopped              |
+| 2     | `ConsistencyGateRule` | adherence < 60 % (plan level)                | no increases; propose fewer days                          |
+| 3     | `DeloadRule`          | three consecutive increase weeks             | volume −30…40 % recovery week                             |
+| 4     | `UnderperformRule`    | completion < 80 % two weeks running          | −10 %                                                     |
+| 5     | `HoldRule`            | completion 80–99 %, RPE ≥ 9, or light yellow | keep                                                      |
+| 6     | `RepCapRule`          | all sets done at `repCap`                    | +1 set up to `maxSets`, else harder variant at `repFloor` |
+| 7     | `IncreaseRule`        | all sets done, +1–2 beyond target, RPE ≤ 8   | reps +1/+2; time +5–10 %; aerobic ≤ +10 %/week            |
+| 8     | `DefaultHoldRule`     | otherwise                                    | keep                                                      |
+
+All thresholds live in one `ProgressionPolicy` value (settings-editable). Trends use a
+**Theil–Sen** estimator over the last 6 weekly volumes; `PlateauDetector` flags ≥ 3
+weeks of near-zero slope and suggests a variant or mode change. No non-linear model is
+used in the MVP (insufficient single-user data; see spec).
+
+`WeeklyReviewComposer` assembles the next `WeekPlan` proposal plus a diff
+("무엇이 왜 바뀌었는지"); nothing changes until the user accepts.
+
+## 7. Reporting (`@yo/coach/reporting`)
+
+- **Rings.** Volume (red) = completed sets ÷ planned sets. Achievement (green) = mean of
+  `min(achieved/target, 1)` over **performed** sets (so it measures quality and does not
+  duplicate volume). Consistency (blue) = days trained ÷ planned days. Unplanned extra
+  workouts are marked with a star.
+- **Calendar.** Month grid of day rings; week rows with week rings and the number of
+  changed goals.
+- **Records.** Most reps in a set, longest hold, largest weekly volume.
+- **Muscle balance.** Weekly sets per muscle group weighted 1.0 / 0.5.
+- **Feedback.** Three sentences (result, one strength, one change) + one line per
+  exercise; "카운트 보정이 많았어요, 동작을 다시 등록해 보세요" when corrections exceed
+  15 % of counted reps.
+
+## 8. AI planning (`@yo/ai`)
+
+Optional. The rule engine always produces a complete plan without AI.
+
+1. `PlanningContextBuilder` → JSON: exercises + muscles, 4-week adherence, RPE, **pain
+   light colour only**, available days, goal, rule-engine targets. No video, no
+   skeleton, no raw pain, no names.
+2. Provider returns JSON conforming to `AI_PLAN_SCHEMA` (day placement, one reason per
+   change, weekly feedback).
+3. `AiPlanSanitizer` rejects/clips unknown exercises, red-light exercises, targets
+   above the rule engine, days outside availability; violations are reported.
+4. The user sees the diff and accepts; nothing changes before acceptance.
+
+Providers: Anthropic, OpenAI, Gemini (API key) and OpenRouter (OAuth PKCE, no key
+copying). All implement `LlmClient` over an `HttpClient` port with timeouts and
+bounded, jittered retries on 429/5xx. Keys are read from `SecretStore` at call time.
+
+## 9. Persistence (`@yo/persistence`)
+
+- `SqlDatabase` port (`exec`, `run`, `all`, `get`, `transaction`). Adapters:
+  `NodeSqliteDatabase` (tests, `node:sqlite`) and `ExpoSqliteDatabase` (device).
+- Forward-only migrations tracked by `PRAGMA user_version`, each in a transaction.
+- Motion template frames stored as `BLOB` (Float32 little-endian).
+- **Backup** `BackupDocument` (`format: 'yo-backup', version`) — all user data except
+  secrets; `BackupMigrator` upgrades older versions; import validates before replacing
+  everything in one transaction. A backup is offered after every accepted weekly
+  review.
+
+## 10. Mobile app (`app/mobile`) and design system (`packages/ui`)
+
+- **Stack.** Expo SDK 58 (React Native 0.88, New Architecture), Expo Router, TypeScript,
+  Reanimated 4 (latest) + react-native-worklets, react-native-svg, VisionCamera v5
+  (Nitro), expo-sqlite, expo-audio (background playback, lock-screen controls on
+  Android), expo-notifications, expo-secure-store, expo-keep-awake, expo-widgets (Live
+  Activity), expo-file-system + expo-sharing (backup). Move to SDK 59 when it is stable.
+- **Design language: Apple Fitness.** Black background, large rounded numerals, the
+  three rings (move red `#FA114F`, exercise green `#92E82A`, stand blue `#1EEAEF`
+  families), cards on `#1C1C1E`, SF-style system font, haptics on every commit action,
+  native navigation (large titles, swipe back, sheets). All of it lives in `@yo/ui` and
+  is consumed by the app as a component library.
+- **Tabs.** 오늘 (Today), 운동 (Exercises), 리포트 (Report), 설정 (Settings), with
+  modal flows for onboarding, readiness, camera run, timer run, session summary, motion
+  enrollment, weekly review and AI connection.
+- **Composition root.** `app/mobile/src/composition` builds adapters → repositories →
+  use cases once, and exposes them through a React context. Screens call use cases,
+  never adapters.
+- **Native pose module.** `app/mobile/modules/yo-pose`: Swift and Kotlin
+  frame-processor plugin for VisionCamera v5 wrapping MediaPipe Pose Landmarker (Lite,
+  CPU default, `LIVE_STREAM`), returning 33 landmarks + visibility + inference time.
+  Inference is paused during rest phases (thermal budget).
+
+## 11. Quality strategy
+
+| Level          | Where                                                     | What it proves                                                                                                                                                                                  |
+| -------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Unit           | each package `src/**/__tests__`                           | Every rule, invariant, state transition and calculation.                                                                                                                                        |
+| Integration    | `packages/*/src/**/__integration__`                       | Motion accuracy on synthetic streams; use cases over real SQLite (`node:sqlite`); backup round-trip and migration; AI providers against recorded HTTP fixtures.                                 |
+| E2E (headless) | `e2e/` (Vitest)                                           | Whole user journeys through the composed application exactly as the app wires it, with a simulated clock and pose camera: onboarding → workouts → weekly review → AI proposal → backup/restore. |
+| E2E (device)   | `app/mobile/e2e/*.yaml` (Maestro)                         | Same journeys on simulators/devices; run in CI on macOS runners and before release. Not executable in the Linux build container.                                                                |
+| UI             | `packages/ui`, `app/mobile` (jest-expo + Testing Library) | Components and screens render and respond correctly.                                                                                                                                            |
+
+Coverage thresholds are enforced per package; architecture rules are enforced by
+`scripts/check-architecture.mjs`.
+
+## 12. Decision records
+
+See [`docs/adr`](../adr). Changes to this document that alter a decision require a new
+ADR.

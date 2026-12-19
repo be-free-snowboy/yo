@@ -1,9 +1,16 @@
 {
     "extends": "@freestylejs/config/tsconfig-ts7",
-    "include": ["packages/**/*"],
+    "include": ["packages/*/src/**/*", "e2e/**/*", "scripts/**/*.ts"],
+    "exclude": ["node_modules", "dist", "packages/ui", "app"],
     "compilerOptions": {
-        "paths": {
-            "~/*": ["./packages/domain/src/*"]
-        }
+        "target": "es2022",
+        "lib": ["es2023"],
+        "types": ["node"],
+        "customConditions": ["@yo/source"],
+        "verbatimModuleSyntax": true,
+        "noFallthroughCasesInSwitch": true,
+        "noImplicitReturns": true,
+        "noUnusedLocals": true,
+        "noUnusedParameters": true
     }
 }

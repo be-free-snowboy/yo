@@ -1,0 +1,125 @@
+#!/usr/bin/env node
+/**
+ * Enforces the dependency rule and purity rules of docs/architecture/YO_ARCHITECTURE.md §1.1.
+ * Exits non-zero with a list of violations.
+ */
+import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs'
+import { join, relative } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const root = fileURLToPath(new URL('..', import.meta.url))
+
+/** Allowed workspace dependencies per package (direction of the layer diagram). */
+export const ALLOWED = {
+    domain: [],
+    motion: ['domain'],
+    coach: ['domain'],
+    ai: ['domain', 'coach'],
+    application: ['domain', 'motion', 'coach', 'ai'],
+    persistence: ['domain', 'application'],
+    ui: [],
+}
+/** Packages that must stay free of I/O, wall-clock time and randomness. */
+const PURE = new Set(['domain', 'motion', 'coach', 'ai', 'application'])
+const IMPURE_PATTERNS = [
+    [
+        /\bDate\.now\s*\(/,
+        'Date.now() — take time from a Clock port or an argument',
+    ],
+    [
+        /\bnew Date\s*\(\s*\)/,
+        'new Date() — take time from a Clock port or an argument',
+    ],
+    [/\bMath\.random\s*\(/, 'Math.random() — take randomness from a port'],
+    [/\bprocess\./, 'process.* — no environment access in pure packages'],
+    [/\bglobalThis\.fetch|\bfetch\s*\(/, 'fetch() — use the HttpClient port'],
+    [
+        /\bsetTimeout\s*\(|\bsetInterval\s*\(/,
+        'timers — use a Scheduler/Clock port',
+    ],
+]
+const PLATFORM_IMPORT =
+    /^(react|react-native|expo|expo-[\w-]+|@expo\/[\w-]+|react-native-[\w-]+)(\/|$)/
+const NODE_IMPORT = /^node:/
+
+function* walk(dir) {
+    for (const entry of readdirSync(dir)) {
+        const path = join(dir, entry)
+        if (statSync(path).isDirectory()) {
+            if (entry === 'node_modules' || entry === 'dist') continue
+            yield* walk(path)
+        } else if (/\.(ts|tsx)$/.test(entry) && !entry.endsWith('.d.ts'))
+            yield path
+    }
+}
+
+const isTestFile = (path) =>
+    /__tests__|__integration__|\.test\.tsx?$|[\\/]testing[\\/]/.test(path)
+
+const violations = []
+const packagesDir = join(root, 'packages')
+for (const pkg of readdirSync(packagesDir)) {
+    const src = join(packagesDir, pkg, 'src')
+    if (!existsSync(src)) continue
+    if (!(pkg in ALLOWED)) {
+        violations.push(
+            `packages/${pkg}: not declared in scripts/check-architecture.mjs ALLOWED`
+        )
+        continue
+    }
+    const manifest = JSON.parse(
+        readFileSync(join(packagesDir, pkg, 'package.json'), 'utf8')
+    )
+    const declared = Object.keys({
+        ...manifest.dependencies,
+        ...manifest.peerDependencies,
+    })
+        .filter((d) => d.startsWith('@yo/'))
+        .map((d) => d.slice(4))
+    for (const dep of declared) {
+        if (!ALLOWED[pkg].includes(dep)) {
+            violations.push(
+                `packages/${pkg}/package.json: may not depend on @yo/${dep}`
+            )
+        }
+    }
+    for (const file of walk(src)) {
+        const rel = relative(root, file)
+        const text = readFileSync(file, 'utf8')
+        const test = isTestFile(file)
+        for (const match of text.matchAll(
+            /(?:import|export)[^'"]*?from\s+['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]\s*\)/g
+        )) {
+            const spec = match[1] ?? match[2]
+            if (spec.startsWith('@yo/')) {
+                const target = spec.slice(4).split('/')[0]
+                if (target !== pkg && !ALLOWED[pkg].includes(target) && !test) {
+                    violations.push(
+                        `${rel}: imports ${spec} (not allowed for @yo/${pkg})`
+                    )
+                }
+            }
+            if (pkg !== 'ui' && PLATFORM_IMPORT.test(spec)) {
+                violations.push(`${rel}: imports platform module ${spec}`)
+            }
+            if (PURE.has(pkg) && NODE_IMPORT.test(spec) && !test) {
+                violations.push(`${rel}: imports ${spec} in a pure package`)
+            }
+        }
+        if (PURE.has(pkg) && !test) {
+            const code = text
+                .replace(/\/\*[\s\S]*?\*\//g, '')
+                .replace(/\/\/.*$/gm, '')
+            for (const [pattern, why] of IMPURE_PATTERNS) {
+                if (pattern.test(code)) violations.push(`${rel}: ${why}`)
+            }
+        }
+    }
+}
+
+if (violations.length > 0) {
+    console.error(`Architecture violations (${violations.length}):`)
+    for (const v of violations) console.error(`  ✗ ${v}`)
+    process.exit(1)
+}
+console.log('architecture rules hold ✓')
