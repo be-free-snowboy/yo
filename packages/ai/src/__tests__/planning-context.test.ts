@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { BODY_AREA_NAMES } from '@yo/coach'
 import { WeekPlan, asId, emptyWeekDays } from '@yo/domain'
 import { PlanningContextBuilder } from '../planning/planning-context'
 import { PLANNING_SYSTEM_PROMPT, planningUserMessage } from '../planning/prompt'
@@ -110,6 +111,19 @@ describe('PlanningContextBuilder', () => {
             // No pain scores: the only numbers are counts, ratios, RPE and targets.
             expect(text).not.toMatch(/"pain[A-Za-z]*":\s*\d/)
         }
+    })
+
+    it('never names a sore area: a condition removal is sent without the body part (final trial, F2)', () => {
+        const s = scenario('good', { soreAreas: ['knee'] })
+        const reasons = s.review.diffs
+            .filter((d) => d.decision.ruleId === 'sore-area')
+            .map((d) => d.decision.reason)
+        // The user sees the body part; the model does not.
+        expect(reasons.some((r) => r.includes('무릎'))).toBe(true)
+        const text = planningUserMessage(builder.build(s.input).unwrap())
+        for (const area of Object.values(BODY_AREA_NAMES))
+            expect(text, area).not.toContain(`${area}에`)
+        expect(text).toContain('몸 상태')
     })
 
     it('marks red-light exercises as not schedulable and keeps paused ones visible without a target', () => {

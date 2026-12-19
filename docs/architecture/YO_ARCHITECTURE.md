@@ -513,9 +513,11 @@ days and (b) word the change reasons and the three feedback sentences.
 1. `PlanningContextBuilder` → JSON built field by field from an allow-list: exercises
    as opaque refs (`"e1"`) with Korean name, modality and muscle groups, the rule
    engine's next-week target (sets + reps/seconds) and days, last-4-weeks adherence,
-   session RPE, **pain light colour only**, available weekdays, goal. No names, time
-   zone, raw pain, video, skeleton, stored ids or free text. The ref ↔ id table stays
-   on the device.
+   session RPE, **pain light colour only**, available weekdays, goal, and the rule
+   engine's decision with its reason. No user name, time zone, raw pain, sore areas
+   (a reason for a sore area is sent without the body part; final trial, F2), video,
+   skeleton, stored ids or notes. The one free text is the name of an exercise the user
+   created, which is the label they gave it. The ref ↔ id table stays on the device.
 2. Provider returns JSON conforming to `AI_PLAN_SCHEMA`: `days[{weekday, exercises}]`,
    `changes[{ref, reason}]`, `weeklyFeedback{result, strength, change}`. The schema has
    no numeric field and uses only keywords every provider accepts (closed objects,

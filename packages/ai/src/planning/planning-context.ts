@@ -111,6 +111,18 @@ export interface PlanningContextInput {
     readonly recentAdherence?: readonly number[]
 }
 
+/**
+ * The rule engine's reason as the model may see it. A sore area is health information
+ * like a pain score (spec: AI에는 요약 수치만, 통증은 신호등 색만), so a removal or switch
+ * for a sore area is sent without the body part (final trial, F2).
+ */
+function modelReason(diff: GoalDiff): string {
+    if (diff.decision.ruleId !== 'sore-area') return diff.decision.reason
+    return diff.decision.action === 'switchEasier'
+        ? '몸 상태에 맞춰 더 쉬운 운동으로 바꿔요.'
+        : '몸 상태에 맞춰 다음 주 계획에서 빼요.'
+}
+
 const round2 = (n: number) =>
     Math.round(Math.min(Math.max(n, 0), 1) * 100) / 100
 
@@ -295,7 +307,7 @@ export class PlanningContextBuilder {
                 ? {
                       decision: {
                           action: diff.decision.action,
-                          reason: diff.decision.reason,
+                          reason: modelReason(diff),
                       },
                   }
                 : {}),

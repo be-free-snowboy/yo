@@ -12,6 +12,7 @@ import {
     WeekPlan,
     asId,
     emptyWeekDays,
+    type BodyArea,
     type Exercise,
     type ExerciseId,
     type PainLight,
@@ -128,6 +129,8 @@ export function scenario(
     options: {
         readonly plankUserEdit?: boolean
         readonly availableDays?: readonly Weekday[]
+        /** Sore areas marked in 설정 (the review's `SoreAreaRule`). */
+        readonly soreAreas?: readonly BodyArea[]
     } = {}
 ): Scenario {
     const stepEx = motion('step-up')
@@ -213,6 +216,7 @@ export function scenario(
                 exercises,
                 histories,
                 sessions: days.map((d) => session(d, goals)),
+                ...(options.soreAreas ? { soreAreas: options.soreAreas } : {}),
             },
             new SequentialIdGenerator()
         )
