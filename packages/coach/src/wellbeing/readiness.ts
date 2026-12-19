@@ -52,7 +52,7 @@ export type VariantResolver = (item: ProgramItem) => ProgramItem | undefined
 /**
  * Adapts today's dose to readiness (P2). Goals are untouched; only `dose` changes and
  * each change carries its reason.
- * * caution: −1 set on every exercise with more than one set.
+ * * caution: −1 set on strength exercises with more than one set.
  * * poor: −1 set, −20 % target (never below 1), and the easier variant where one exists.
  */
 export class ReadinessAdjuster {
@@ -63,6 +63,13 @@ export class ReadinessAdjuster {
     ): ProgramItem[] {
         if (assessment.level === 'good') return [...items]
         return items.map((original) => {
+            // A caution day trims strength work only (Architecture §5); aerobic,
+            // isometric and mobility work is already gentle (trial #2, m4).
+            if (
+                assessment.level === 'caution' &&
+                original.exercise.modality !== 'strength'
+            )
+                return original
             const item =
                 assessment.level === 'poor'
                     ? (easierVariant(original) ?? original)

@@ -1,5 +1,9 @@
 import { Targets } from '@yo/domain'
-import { WorkoutProgram, type ProgramItem } from '../session/workout-program'
+import {
+    ESTIMATED_SECONDS_PER_REP,
+    WorkoutProgram,
+    type ProgramItem,
+} from '../session/workout-program'
 
 export interface MinimumSessionOptions {
     /** Spec: "5분 분량". */
@@ -55,7 +59,26 @@ export class MinimumSessionBuilder {
                     return candidate
             }
         }
+        // Nothing fits even at the smallest share: one set of the first exercise, its
+        // amount cut to whatever fits the budget, so the promise "5분" holds (m7).
         const first = items[0]
-        return first ? [shrink(first, minShare)] : []
+        if (!first) return []
+        const perUnit =
+            first.dose.target.type === 'reps' ? ESTIMATED_SECONDS_PER_REP : 1
+        const fit = Math.max(1, Math.floor(budgetSeconds / perUnit))
+        const amount = Math.min(
+            Targets.amount(shrink(first, minShare).dose.target),
+            fit
+        )
+        return [
+            {
+                ...shrink(first, 1),
+                dose: {
+                    sets: 1,
+                    restSec,
+                    target: Targets.withAmount(first.dose.target, amount),
+                },
+            },
+        ]
     }
 }

@@ -15,6 +15,11 @@ describe('PainTrafficLight', () => {
     const light = new PainTrafficLight()
     it.each([
         [{ after: pain(0) }, 'green'],
+        // trial #2, M7: green needs the morning back at baseline; baseline never widens green.
+        [{ after: pain(1), nextMorning: pain(2) }, 'yellow'],
+        [{ after: pain(2), nextMorning: pain(2) }, 'yellow'],
+        [{ after: pain(5), nextMorning: pain(5), baseline: 5 }, 'yellow'],
+        [{ after: pain(2), nextMorning: pain(1), baseline: 1 }, 'green'],
         [{ after: pain(2) }, 'green'],
         [{ after: pain(3) }, 'yellow'],
         [{ after: pain(5) }, 'yellow'],
@@ -24,7 +29,7 @@ describe('PainTrafficLight', () => {
         [{ after: pain(2), nextMorning: pain(3), baseline: 3 }, 'green'],
         [{ after: pain(4), nextMorning: pain(1) }, 'yellow'],
         [{ after: pain(1), nextMorning: pain(7) }, 'red'],
-        [{ after: pain(4), baseline: 4 }, 'green'],
+        [{ after: pain(4), baseline: 4 }, 'yellow'],
         [{ after: pain(6), baseline: 6 }, 'red'],
     ] as const)('%o → %s', (report, expected) => {
         expect(light.classify(report).light).toBe(expected)
@@ -133,5 +138,41 @@ describe('MinimumSessionBuilder', () => {
         expect(tight).toHaveLength(1)
         expect(tight[0]?.dose.target).toEqual({ type: 'reps', reps: 8 })
         expect(new MinimumSessionBuilder().build([])).toEqual([])
+    })
+})
+
+describe('trial #2 wellbeing fixes', () => {
+    it('a caution day trims strength work only (m4)', () => {
+        const check = ReadinessChecks.parse({
+            sleep: 2,
+            fatigue: 2,
+            pain: 0,
+        }).unwrap()
+        const assessment = new ReadinessAssessor().assess(check)
+        const step = repsItem('step-up', 10, 3)
+        const plank = timeItem('plank', 30, 3)
+        const squat = repsItem('squat', 10, 3)
+        const [s, p, q] = new ReadinessAdjuster().adjust(
+            [step, plank, squat],
+            assessment
+        )
+        expect(s).toBe(step)
+        expect(p).toBe(plank)
+        expect(q?.dose.sets).toBe(2)
+    })
+
+    it('the minimum session never exceeds its budget, even when nothing fits (m7)', () => {
+        const march = timeItem('march', 1200, 3)
+        const [only] = new MinimumSessionBuilder().build([march])
+        expect(
+            WorkoutProgram.estimateTotalSeconds([only!])
+        ).toBeLessThanOrEqual(300)
+        expect(only?.dose.target).toEqual({ type: 'time', seconds: 300 })
+        const [tiny] = new MinimumSessionBuilder({ budgetSeconds: 10 }).build([
+            repsItem('squat', 20, 3),
+        ])
+        expect(
+            WorkoutProgram.estimateTotalSeconds([tiny!])
+        ).toBeLessThanOrEqual(10)
     })
 })

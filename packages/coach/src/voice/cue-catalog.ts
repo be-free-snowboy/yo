@@ -57,13 +57,21 @@ export interface CueCatalog {
     paused(): VoiceCue
     resumed(): VoiceCue
     /** Every clip the given exercises and amounts need (pre-render on registration). */
-    manifest(input: {
-        subjects: readonly CueSubject[]
-        amounts: readonly Target[]
-        restSeconds: readonly number[]
-        maxSets: number
-        maxReps: number
-    }): ClipSpec[]
+    manifest(input: ManifestInput): ClipSpec[]
+}
+
+/** What a workout (or the whole catalogue of a user) can make the coach say. */
+export interface ManifestInput {
+    readonly subjects: readonly CueSubject[]
+    readonly amounts: readonly Target[]
+    readonly restSeconds: readonly number[]
+    readonly maxSets: number
+    /** Highest rep that is counted aloud from a clip. */
+    readonly maxReps: number
+    /** "N초 남았어요" variants in use (default [10]). */
+    readonly secondsLeft?: readonly number[]
+    /** Largest planned set count of one workout, for "목표 N개 중 M개" (default maxSets × subjects). */
+    readonly maxPlannedSets?: number
 }
 
 /** Korean catalogue — the spec's example sentences, verbatim. */
@@ -126,7 +134,14 @@ export class KoreanCueCatalog implements CueCatalog {
         return cue(
             'finish',
             `오늘 운동 끝. 목표 ${total}개 중 ${met}개 완료.`,
-            ['phrase.finish', `finish.${total}.${met}`],
+            [
+                'phrase.finish',
+                'phrase.goal',
+                `count.gae.${total}`,
+                'phrase.among',
+                `count.gae.${met}`,
+                'phrase.done',
+            ],
             'high'
         )
     }
@@ -171,19 +186,16 @@ export class KoreanCueCatalog implements CueCatalog {
         return cue('resumed', '다시 시작.', ['phrase.resumed'], 'normal')
     }
 
-    manifest(input: {
-        subjects: readonly CueSubject[]
-        amounts: readonly Target[]
-        restSeconds: readonly number[]
-        maxSets: number
-        maxReps: number
-    }): ClipSpec[] {
+    manifest(input: ManifestInput): ClipSpec[] {
         const clips = new Map<string, string>()
         const add = (id: string, text: string) => clips.set(id, text)
         add('phrase.prepare', '준비.')
         add('phrase.half', '절반 지났어요.')
         add('phrase.next', '다음은')
         add('phrase.finish', '오늘 운동 끝.')
+        add('phrase.goal', '목표')
+        add('phrase.among', '중')
+        add('phrase.done', '완료.')
         add('phrase.outOfFrame', '화면 안으로 들어와 주세요.')
         add(
             'phrase.cameraFallback',
@@ -191,7 +203,8 @@ export class KoreanCueCatalog implements CueCatalog {
         )
         add('phrase.paused', '일시정지.')
         add('phrase.resumed', '다시 시작.')
-        add('left.10', '10초 남았어요.')
+        for (const n of input.secondsLeft ?? [10])
+            add(`left.${n}`, `${n}초 남았어요.`)
         for (const n of [1, 2, 3]) {
             add(`count.${n}`, String(n))
             add(`last.${n}`, `마지막 ${n}회.`)
@@ -207,17 +220,11 @@ export class KoreanCueCatalog implements CueCatalog {
                 t.type === 'time' ? `${t.seconds}초.` : `${t.reps}회.`
             )
         for (const r of input.restSeconds) add(`rest.${r}`, `휴식 ${r}초.`)
-        for (
-            let total = 1;
-            total <= input.maxSets * Math.max(input.subjects.length, 1);
-            total++
-        ) {
-            for (let met = 0; met <= total; met++)
-                add(
-                    `finish.${total}.${met}`,
-                    `목표 ${total}개 중 ${met}개 완료.`
-                )
-        }
+        // "목표 N개 중 M개 완료" is composed from number clips: linear, not quadratic (m3).
+        const planned =
+            input.maxPlannedSets ??
+            input.maxSets * Math.max(input.subjects.length, 1)
+        for (let n = 0; n <= planned; n++) add(`count.gae.${n}`, `${n}개`)
         return [...clips.entries()].map(([id, text]) => ({ id, text }))
     }
 }

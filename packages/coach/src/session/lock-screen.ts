@@ -91,6 +91,9 @@ export const PHASE_END_ID_PREFIX = 'yo.phase-end'
  * Re-plan after every phase change, pause, resume or skip: cancel by
  * `PHASE_END_ID_PREFIX`, then schedule the returned list. Paused → nothing.
  */
+const id = (c: Cursor, kind: string) =>
+    `${PHASE_END_ID_PREFIX}.${c.item}.${c.set}.${kind}`
+
 export class PhaseEndSchedule {
     plan(runner: WorkoutRunner, now: number): PlannedNotification[] {
         const items = runner.program.items
@@ -109,8 +112,6 @@ export class PhaseEndSchedule {
                 ? { item: c.item + 1, set: 0 }
                 : undefined
         }
-        const id = (c: Cursor, kind: string) =>
-            `${PHASE_END_ID_PREFIX}.${c.item}.${c.set}.${kind}`
         const out: PlannedNotification[] = []
 
         /** From the end of a timed work set at `t`, follow the chain. */

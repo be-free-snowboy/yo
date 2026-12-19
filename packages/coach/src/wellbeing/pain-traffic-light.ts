@@ -47,25 +47,26 @@ export class PainTrafficLight {
     classify(report: PainReport): PainVerdict {
         const { greenMax, yellowMax, morningRiseRed } = this.policy
         const baseline = report.baseline ?? 0
-        const worst = Math.max(report.after, report.nextMorning ?? 0)
+        const morning = report.nextMorning
+        const worst = Math.max(report.after, morning ?? 0)
         if (worst > yellowMax)
             return red(
-                `통증 ${worst}/10. 이 운동은 쉬고 전문가와 상담해 보세요.`
+                `통증 ${worst}/10이에요. 이 운동은 쉬고 전문가와 상담해 보세요.`
             )
-        if (
-            report.nextMorning !== undefined &&
-            report.nextMorning - report.after >= morningRiseRed
-        ) {
+        if (morning !== undefined && morning - report.after >= morningRiseRed) {
             return red(
                 '다음날 아침 통증이 더 심해졌어요. 이 운동은 쉬고 전문가와 상담해 보세요.'
             )
         }
-        // Someone with everyday pain is "green" when today's pain stays at their usual level.
-        const acceptable = Math.max(greenMax, baseline)
-        if (worst > acceptable) {
+        // The usual (baseline) pain only relaxes the morning check; it never widens green
+        // (Architecture §5: "≤ 2 and back to baseline next morning"; trial #2, M7).
+        const notBack = morning !== undefined && morning > baseline
+        if (report.after > greenMax || notBack) {
             return {
                 light: 'yellow',
-                reason: '통증이 남아 있어요. 목표를 그대로 유지해요.',
+                reason: notBack
+                    ? '다음날 아침 통증이 평소로 돌아오지 않았어요. 목표를 그대로 유지해요.'
+                    : '통증이 남아 있어요. 목표를 그대로 유지해요.',
                 seekAdvice: false,
             }
         }

@@ -127,7 +127,6 @@ describe('VoiceCuePlanner', () => {
         const prepare = planner.plan(runner.start(0).unwrap(), 0)
         expect(prepare.map((c) => [c.at, c.cue.text])).toEqual([
             [0, '플랭크, 준비.'],
-            [0, '3'],
             [1000, '2'],
             [2000, '1'],
         ])
@@ -201,5 +200,38 @@ describe('VoiceCuePlanner', () => {
         expect(quiet.forRep(7, 10)).toEqual([])
         expect(planner.outOfFrame().key).toBe('outOfFrame')
         expect(planner.cameraFallback().key).toBe('cameraFallback')
+    })
+})
+
+describe('voice manifest from the program (trial #2, m3)', () => {
+    it('covers every clip the planner can schedule, including long rep counts and finish lines', () => {
+        const p = program(
+            timeItem('plank', 40, 3, 30),
+            repsItem('step-up', 40, 2, 45)
+        )
+        const planner = new VoiceCuePlanner(catalog, p, { secondsLeft: 15 })
+        const ids = new Set(planner.manifest().map((c) => c.id))
+        const runner = new WorkoutRunner(p)
+        const cues = [
+            ...planner.plan(runner.start(0).unwrap(), 0),
+            ...planner.plan(runner.advance(3000), 3000),
+            ...planner.plan(runner.advance(43_000), 43_000),
+        ].map((c) => c.cue)
+        cues.push(
+            ...planner.forRep(80, 40),
+            catalog.finish(5, 5),
+            catalog.finish(0, 5)
+        )
+        const missing = cues
+            .flatMap((c) => c.clips)
+            .filter((id) => !id.startsWith('sfx.') && !ids.has(id))
+        expect(missing).toEqual([])
+        expect(planner.maxRepClip()).toBe(80)
+        expect(planner.forRep(81, undefined)[0]?.clips).toEqual([])
+        expect(ids.has('left.15')).toBe(true)
+        // Linear, not quadratic: one clip per count.
+        expect(
+            [...ids].filter((id) => id.startsWith('count.gae.'))
+        ).toHaveLength(6)
     })
 })

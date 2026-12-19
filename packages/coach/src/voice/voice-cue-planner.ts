@@ -1,4 +1,4 @@
-import type { CueCatalog, CueSubject, VoiceCue } from './cue-catalog'
+import type { ClipSpec, CueCatalog, CueSubject, VoiceCue } from './cue-catalog'
 import type { RunnerEvent, RunnerPhase } from '../session/workout-runner'
 import type { WorkoutProgram } from '../session/workout-program'
 
@@ -53,7 +53,9 @@ export class VoiceCuePlanner {
                 out.push({ at: event.at, cue: this.catalog.resumed() })
             }
             if (event.type === 'phase')
-                out.push(...this.forPhase(event.phase, !resumed))
+                out.push(
+                    ...withoutOverlaps(this.forPhase(event.phase, !resumed))
+                )
             if (event.type === 'finished' && event.reason === 'completed') {
                 out.push({
                     at: event.at,
@@ -69,8 +71,15 @@ export class VoiceCuePlanner {
     /** Cues for a camera/manual rep count change. */
     forRep(count: number, target: number | undefined): VoiceCue[] {
         const cues: VoiceCue[] = []
-        if (this.options.countReps && count > 0)
-            cues.push(this.catalog.rep(count))
+        if (this.options.countReps && count > 0) {
+            const rep = this.catalog.rep(count)
+            // Beyond the pre-rendered range the count is spoken live (screen on) only.
+            cues.push(
+                count > this.maxRepClip()
+                    ? { ...rep, clips: Object.freeze([]) }
+                    : rep
+            )
+        }
         if (
             target !== undefined &&
             target - count === this.options.lastReps &&
@@ -79,6 +88,36 @@ export class VoiceCuePlanner {
             cues.push(this.catalog.lastReps(this.options.lastReps))
         }
         return cues
+    }
+
+    /** Highest rep with a pre-rendered clip for this program. */
+    maxRepClip(): number {
+        const reps = this.program.items.map((i) =>
+            i.dose.target.type === 'reps' ? i.dose.target.reps : 0
+        )
+        return Math.min(99, Math.max(30, 2 * Math.max(0, ...reps)))
+    }
+
+    /** Every clip this program can play, matching these options (ADR 0005; trial #2, m3). */
+    manifest(): ClipSpec[] {
+        const items = this.program.items
+        const subjects = items.map((i) => ({
+            exerciseId: i.exercise.id,
+            name: i.exercise.name,
+        }))
+        return this.catalog.manifest({
+            subjects,
+            amounts: items.map((i) => i.dose.target),
+            restSeconds: [
+                ...new Set(
+                    items.map((i) => i.dose.restSec).filter((r) => r > 0)
+                ),
+            ],
+            maxSets: Math.max(1, ...items.map((i) => i.dose.sets)),
+            maxReps: this.maxRepClip(),
+            secondsLeft: [this.options.secondsLeft],
+            maxPlannedSets: this.program.totalSets,
+        })
     }
 
     outOfFrame(): VoiceCue {
@@ -187,4 +226,18 @@ export class VoiceCuePlanner {
             name: item?.exercise.name ?? '',
         }
     }
+}
+
+/** Spoken length of a cue: about 90 ms per character, at least one second. */
+const speechMs = (cue: VoiceCue) => Math.max(1000, cue.text.length * 90)
+
+/**
+ * Drops countdown numbers that would cut into the phase's own announcement (e.g. "3"
+ * at the same instant as "플랭크, 준비."; trial #2, m3).
+ */
+function withoutOverlaps(cues: ScheduledCue[]): ScheduledCue[] {
+    const announcement = cues.find((c) => c.cue.key !== 'countdown')
+    if (!announcement) return cues
+    const busyUntil = announcement.at + speechMs(announcement.cue)
+    return cues.filter((c) => c.cue.key !== 'countdown' || c.at >= busyUntil)
 }
