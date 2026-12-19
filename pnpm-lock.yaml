@@ -220,6 +220,27 @@ importers:
         specifier: 7.0.2
         version: 7.0.2
 
+  e2e:
+    dependencies:
+      '@yo/ai':
+        specifier: workspace:*
+        version: link:../packages/ai
+      '@yo/application':
+        specifier: workspace:*
+        version: link:../packages/application
+      '@yo/coach':
+        specifier: workspace:*
+        version: link:../packages/coach
+      '@yo/domain':
+        specifier: workspace:*
+        version: link:../packages/domain
+      '@yo/motion':
+        specifier: workspace:*
+        version: link:../packages/motion
+      '@yo/persistence':
+        specifier: workspace:*
+        version: link:../packages/persistence
+
   packages/ai:
     dependencies:
       '@anthropic-ai/sdk':

@@ -13,12 +13,12 @@ import type {
     LocalDate,
     MotionTemplate,
     ReadinessCheck,
-    Session,
     SetPiece,
     WeekPlan,
     Weekday,
 } from '@yo/domain'
 import type { Repositories } from '../ports/repositories'
+import { PainPauses } from './pain-pauses'
 import { planFor } from './plans'
 
 export interface ProgramRequest {
@@ -86,7 +86,13 @@ export class SessionProgramComposer {
         const trialRequired: ExerciseId[] = []
         const day = request.planDay ?? date.weekday()
         const pieceIds = plan?.setPiecesOn(day) ?? []
-        const red = plan ? await this.redThisWeek(plan, date) : new Set()
+        const red = plan
+            ? PainPauses.on(
+                  plan,
+                  date,
+                  await this.repos.sessions.between(plan.weekStart, date)
+              )
+            : new Set()
         const painPaused: ExerciseId[] = []
         const baseItems: ProgramItem[] = []
         const seen = new Set<ExerciseId>()
@@ -168,22 +174,6 @@ export class SessionProgramComposer {
                 cameraAvailable && calibrated
             )
         )
-    }
-
-    /** Exercises whose latest session in the plan week (up to `date`) was red for them. */
-    private async redThisWeek(
-        plan: WeekPlan,
-        date: LocalDate
-    ): Promise<Set<ExerciseId>> {
-        const sessions = await this.repos.sessions.between(plan.weekStart, date)
-        const latest = new Map<ExerciseId, Session>()
-        for (const session of sessions)
-            for (const log of session.setLogs)
-                latest.set(log.exerciseId, session)
-        const out = new Set<ExerciseId>()
-        for (const [id, session] of latest)
-            if (session.lightFor(id) === 'red') out.add(id)
-        return out
     }
 
     private async templateOf(

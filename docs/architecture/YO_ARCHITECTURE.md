@@ -96,6 +96,9 @@ Rules (checked by `scripts/check-architecture.mjs` in CI):
 4. Platform adapters live only in `app/mobile/src/adapters` (device),
    `packages/persistence` (SQL) and `packages/pose-native` (camera and pose model; its
    `src/core` stays platform-free). Everything else is testable in plain Node.
+5. The headless journeys in `e2e/` (§12) may use every package and its `testing`
+   helpers except the apps, `@yo/ui` and `@yo/pose-native`, and nothing from React
+   Native or Expo.
 
 ### 1.2 Design principles in code
 
@@ -398,7 +401,8 @@ items: exercise, set piece, mode `camera | timer`). Phases:
   session. A red exercise is not offered again for the rest of that plan week (the
   application lists it as `painPaused` on the 오늘 screen) — red means stop, not "skip
   progression and carry on Wednesday" (trial #4, F1). An exercise removed for pain comes back at the recovery level after a
-  pain-free week; if every exercise stopped, the review returns `restart` and the
+  pain-free week, on the current schedule (its former days that are still training days,
+  then the others, as often as before; never a day the schedule dropped); if every exercise stopped, the review returns `restart` and the
   application builds a gentle week without them (never an empty week).
 - **Minimum session (P1).** `MinimumSessionBuilder` compresses today's plan into ≤ 5
   minutes (one set each, scaled targets, short rests, highest-priority exercises
@@ -480,6 +484,12 @@ used in the MVP (insufficient single-user data; see spec).
   count only where the user still logged them, so archiving mid-week never reads as
   missed sets; weeks before the archive day keep their score. Reports, today and the
   calendar all build the predicate through `RetiredExercises.predicate`.
+- **Pain pauses (P3, found by the e2e journeys).** An exercise held back for the rest of
+  a plan week after a red light (`painPaused` on 오늘) is left out of the rings the same
+  way from the day it is paused (`PainPauses.predicate`, combined with the archive
+  predicate): the 오늘 screen never scores a day against an exercise it did not offer,
+  and a pause the coach made never reads as a missed set. `SessionProgramComposer` and
+  the rings share `PainPauses.on`.
 - **Calendar.** Month grid of day rings; week rows with week rings and the number of
   changed goals.
 - **Records.** Most reps in a set, longest hold, largest weekly volume.

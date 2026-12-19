@@ -248,6 +248,47 @@ for (const [app, rules] of Object.entries(APPS)) {
         }
     }
 }
+// ── Headless e2e journeys (e2e/) ────────────────────────────────────────────
+// They drive the composed application over real storage: any pure package, the
+// application and persistence (with their `testing` helpers), never an app or the
+// native UI / camera packages, and nothing from React Native or Expo (§12).
+const E2E = {
+    dir: 'e2e',
+    forbidden: new Set(['mobile', 'ui', 'pose-native']),
+}
+const e2eDir = join(root, E2E.dir)
+if (existsSync(e2eDir)) {
+    const manifest = JSON.parse(
+        readFileSync(join(e2eDir, 'package.json'), 'utf8')
+    )
+    for (const dep of Object.keys({
+        ...manifest.dependencies,
+        ...manifest.devDependencies,
+    }).filter((d) => d.startsWith('@yo/'))) {
+        const name = dep.slice(4)
+        if (E2E.forbidden.has(name) || !packageNames.has(name))
+            violations.push(`e2e/package.json: may not depend on ${dep}`)
+    }
+    for (const file of walk(e2eDir)) {
+        const rel = relative(root, file).split(sep).join('/')
+        const text = readFileSync(file, 'utf8')
+        for (const match of text.matchAll(
+            /(?:import|export)[^'"]*?from\s+['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]\s*\)/g
+        )) {
+            const spec = match[1] ?? match[2]
+            if (spec.startsWith('@yo/')) {
+                const target = spec.slice(4).split('/')[0]
+                if (E2E.forbidden.has(target) || !packageNames.has(target))
+                    violations.push(
+                        `${rel}: imports ${spec} (not allowed in e2e)`
+                    )
+            }
+            if (PLATFORM_IMPORT.test(spec))
+                violations.push(`${rel}: imports platform module ${spec}`)
+        }
+    }
+}
+
 // No package may depend on an app.
 for (const pkg of readdirSync(packagesDir)) {
     const path = join(packagesDir, pkg, 'package.json')

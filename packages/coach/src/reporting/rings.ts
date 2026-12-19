@@ -30,7 +30,7 @@ export interface DayRings extends Rings {
 
 export type GoalLookup = (id: SetPieceId) => SetPiece | undefined
 
-/** Whether the user had archived the exercise by that day (trial #4, G1). */
+/** Whether the exercise was out of the plan that day: archived (G1) or paused for pain (P3). */
 export type RetiredLookup = (exerciseId: ExerciseId, date: LocalDate) => boolean
 
 /**
@@ -39,9 +39,9 @@ export type RetiredLookup = (exerciseId: ExerciseId, date: LocalDate) => boolean
  */
 export class RingCalculator {
     /**
-     * @param retired whether the user had archived an exercise by a given day: from
-     *   then on its planned sets count only where the user still did them, so archiving
-     *   mid-week never reads as missed sets (trial #4, G1).
+     * @param retired whether an exercise was out of the plan on a given day — archived
+     *   by the user (trial #4, G1) or paused for pain (P3): from then on its planned sets
+     *   count only where the user still did them, so neither reads as missed sets.
      */
     constructor(
         private readonly goal: GoalLookup,
