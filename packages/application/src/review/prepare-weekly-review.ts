@@ -3,6 +3,7 @@ import {
     FirstWeekPlanner,
     WeeklyFeedbackComposer,
     WeeklyReviewComposer,
+    type ReviewInput,
     type Rings,
     type WeeklyFeedback,
     type WeeklyReview,
@@ -19,12 +20,13 @@ import {
     type ExerciseId,
     type GoalHistory,
     type IdGenerator,
-    type LocalDate,
+    LocalDate,
     type MotionTemplate,
     type PlanId,
     type SetPiece,
     type SetPieceId,
     type UserProfile,
+    type Weekday,
     WEEKDAYS,
 } from '@yo/domain'
 import type { LlmClientFactory } from '../ports/llm'
@@ -128,7 +130,11 @@ export class PrepareWeeklyReview implements UseCase<
                 )
             )
         const context = await this.loader.load(plan)
-        const composed = this.composer.compose(context.input, ids)
+        const layoutDays = await this.layoutDays(profile, context.input)
+        const composed = this.composer.compose(
+            layoutDays ? { ...context.input, layoutDays } : context.input,
+            ids
+        )
         if (!composed.ok) return Result.err(composed.error)
         const review = composed.value
         const feedback = this.feedback.compose(
@@ -202,6 +208,32 @@ export class PrepareWeeklyReview implements UseCase<
      * already has keep their identity and history: their goal gets a new version at the
      * beginner dose instead of a second first version (invariant 4).
      */
+    /**
+     * Trial #3, N4: a partial first week (onboarding mid-week) or a week planned on days
+     * the user no longer has must not become the permanent schedule, so next week is
+     * laid out on the steady training days of the available days.
+     */
+    private async layoutDays(
+        profile: UserProfile,
+        input: ReviewInput
+    ): Promise<readonly Weekday[] | undefined> {
+        const { plan } = input
+        const available = new Set(profile.availableDays)
+        const outside = plan.plannedDays().some((d) => !available.has(d))
+        const raw = await this.deps.repos.settings.get(SettingKeys.onboardedOn)
+        const parsed = raw ? LocalDate.parse(raw) : undefined
+        const onboarded = parsed?.ok ? parsed.value : undefined
+        const partialFirstWeek =
+            !input.previousPlan &&
+            onboarded !== undefined &&
+            onboarded.isAfter(plan.weekStart) &&
+            !onboarded.isAfter(plan.weekEnd)
+        if (!outside && !partialFirstWeek) return undefined
+        return new FirstWeekPlanner(new ExerciseLibrary()).trainingDays(
+            profile.availableDays
+        )
+    }
+
     private restartWeek(
         profile: UserProfile,
         review: WeeklyReview,

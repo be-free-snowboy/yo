@@ -34,6 +34,13 @@ export interface ReviewInput {
     readonly histories: ReadonlyMap<ExerciseId, GoalHistory>
     /** Sessions of the reviewed week and of the weeks before (for trends). */
     readonly sessions: readonly Session[]
+    /**
+     * Training days to lay next week out on, instead of copying the reviewed week's days.
+     * Given after a partial first week (onboarding mid-week) or when the available days
+     * changed, so a short start never becomes the permanent schedule. Every exercise of
+     * next week is placed on each of these days.
+     */
+    readonly layoutDays?: readonly Weekday[]
 }
 
 /** One line of the "무엇이 왜 바뀌었는지" comparison screen. */
@@ -351,7 +358,8 @@ export class WeeklyReviewComposer {
             nextWeekStart,
             replacement,
             resumed.value.resumed,
-            ids
+            ids,
+            input.layoutDays
         )
         if (!proposed.ok) return Result.err(proposed.error)
 
@@ -369,7 +377,14 @@ export class WeeklyReviewComposer {
             return flag ? [flag] : []
         })
 
-        const suggestion = this.scheduleSuggestion(plan, adherence)
+        // A re-laid week (partial first week, changed available days) starts a new
+        // schedule, so last week's adherence says nothing about it.
+        const relaid =
+            input.layoutDays !== undefined &&
+            !sameDays(input.layoutDays, plan.plannedDays())
+        const suggestion = relaid
+            ? undefined
+            : this.scheduleSuggestion(plan, adherence)
         const empty =
             proposed.value.allSetPieceIds().length === 0 && weeks.length > 0
         return Result.ok(
@@ -737,21 +752,38 @@ export class WeeklyReviewComposer {
         weekStart: LocalDate,
         replacement: Map<SetPieceId, SetPieceId | null>,
         resumed: readonly { piece: SetPiece; days: Weekday[] }[],
-        ids: IdGenerator
+        ids: IdGenerator,
+        layoutDays?: readonly Weekday[]
     ): Result<WeekPlan, ValidationError> {
         const days = emptyWeekDays()
-        for (const day of Weekdays.normalize(
-            Object.keys(plan.days) as Weekday[]
-        )) {
-            const next: SetPieceId[] = []
-            for (const id of plan.setPiecesOn(day)) {
-                const to = replacement.has(id) ? replacement.get(id) : id
-                if (to && !next.includes(to)) next.push(to)
-            }
+        const next = (id: SetPieceId): SetPieceId | null | undefined =>
+            replacement.has(id) ? replacement.get(id) : id
+        if (layoutDays && layoutDays.length > 0) {
+            // Every exercise of next week, in order of first appearance, on each layout day.
+            const all: SetPieceId[] = []
+            for (const day of plan.plannedDays())
+                for (const id of plan.setPiecesOn(day)) {
+                    const to = next(id)
+                    if (to && !all.includes(to)) all.push(to)
+                }
             for (const r of resumed)
-                if (r.days.includes(day) && !next.includes(r.piece.id))
-                    next.push(r.piece.id)
-            days[day] = next
+                if (!all.includes(r.piece.id)) all.push(r.piece.id)
+            for (const day of Weekdays.normalize(layoutDays))
+                days[day] = [...all]
+        } else {
+            for (const day of Weekdays.normalize(
+                Object.keys(plan.days) as Weekday[]
+            )) {
+                const pieces: SetPieceId[] = []
+                for (const id of plan.setPiecesOn(day)) {
+                    const to = next(id)
+                    if (to && !pieces.includes(to)) pieces.push(to)
+                }
+                for (const r of resumed)
+                    if (r.days.includes(day) && !pieces.includes(r.piece.id))
+                        pieces.push(r.piece.id)
+                days[day] = pieces
+            }
         }
         return WeekPlan.create({
             id: ids.next<'WeekPlan'>('plan'),
@@ -792,6 +824,12 @@ export class WeeklyReviewComposer {
             reason: `주 ${adherence.plannedDays}일 대신 ${toDays}일로 줄일까요?`,
         }
     }
+}
+
+function sameDays(a: readonly Weekday[], b: readonly Weekday[]): boolean {
+    const x = Weekdays.normalize(a)
+    const y = Weekdays.normalize(b)
+    return x.length === y.length && x.every((d, i) => d === y[i])
 }
 
 function versionsOf(

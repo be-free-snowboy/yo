@@ -7,6 +7,7 @@ import {
     type WeekPlan,
 } from '@yo/domain'
 import type { UnitOfWork } from '../ports/repositories'
+import { SettingKeys } from '../shared/setting-keys'
 import { ApplicationError } from '../shared/errors'
 import { transact } from '../shared/transaction'
 import type { Outcome, UseCase } from '../shared/use-case'
@@ -98,6 +99,10 @@ export class CompleteOnboarding implements UseCase<
             for (const piece of week.value.setPieces)
                 await repos.setPieces.save(piece)
             await repos.plans.save(plan.value)
+            await repos.settings.set(
+                SettingKeys.onboardedOn,
+                clock.today().toString()
+            )
             return Result.ok({
                 profile: profile.value,
                 plan: plan.value,
