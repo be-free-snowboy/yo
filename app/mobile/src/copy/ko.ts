@@ -71,6 +71,11 @@ export const ko = {
         unfinishedMessage: '앱이 멈춘 사이의 기록도 이어서 정리해요.',
         resume: '이어서 하기',
         discard: '여기서 끝내기',
+        summaryDue: '운동 요약이 남았어요',
+        summaryDueMessage: '힘든 정도와 통증을 남기면 다음 주 목표에 반영돼요.',
+        summarySets: (done: number, met: number) =>
+            `${done}세트 완료 · 목표 달성 ${met}세트`,
+        summaryOpen: '기록하기',
     },
     readiness: {
         title: '오늘 컨디션 체크',
@@ -104,6 +109,31 @@ export const ko = {
         endConfirm: '운동을 끝낼까요? 한 세트는 기록에 남아요.',
         voiceOn: '음성 켜짐',
         voiceOff: '음성 꺼짐',
+        voiceHint: '이번 운동의 음성 안내를 켜거나 꺼요',
+        rejected: '세지 않은 1회가 있어요 · 맞으면 +1',
+        rejectedOutOfFrame: '화면 밖에서 한 1회는 세지 않았어요 · 맞으면 +1',
+        permission: {
+            title: '카메라 권한이 필요해요',
+            message:
+                '운동 횟수를 자동으로 세기 위해 카메라를 사용해요. 영상은 저장하지 않고 기기 밖으로 보내지 않아요.',
+            deniedMessage:
+                '카메라 권한이 꺼져 있어요. 설정에서 카메라를 허용하면 바로 이어서 셀게요.',
+            allow: '카메라 허용',
+            openSettings: '설정에서 허용하기',
+            byHand: '탭해서 세기',
+            byHandHint: '이번 운동은 화면을 탭해서 세요',
+            paused: '허용할 때까지 운동은 멈춰 있어요',
+        },
+        poseIssue: {
+            permissionDenied: '카메라 권한이 없어 탭으로 세요',
+            permissionNotDetermined: '카메라 권한이 없어 탭으로 세요',
+            cameraUnavailable: '카메라를 쓸 수 없어 탭으로 세요',
+            modelMissing: '자세 인식을 불러오지 못해 탭으로 세요',
+            landmarkerUnavailable: '자세 인식을 불러오지 못해 탭으로 세요',
+            pluginUnavailable: '자세 인식을 불러오지 못해 탭으로 세요',
+            unsupportedFrame: '자세 인식이 멈춰 탭으로 세요',
+            inferenceFailed: '자세 인식이 멈춰 탭으로 세요',
+        },
         longPressHint: '길게 누르면 일시정지, 두 번 길게 누르면 건너뛰기',
         next: (name: string) => `다음: ${name}`,
         tracking: {
@@ -126,6 +156,11 @@ export const ko = {
             `목표 ${planned}개 중 ${met}개 완료`,
         rpe: '힘든 정도',
         rpeHint: '1 아주 쉬움 · 10 최대',
+        rpeOptional:
+            '건너뛰어도 돼요. 그러면 보통 힘들었다고 보고 다음 주 목표를 정해요.',
+        painNone: '통증 없음',
+        saveNoPain: '통증 없이 기록하기',
+        painChosen: (n: number) => (n === 0 ? '통증 없음' : `통증 ${n}`),
         pain: '운동 직후 통증',
         painHint: '0 없음 · 10 극심',
         save: '기록하기',

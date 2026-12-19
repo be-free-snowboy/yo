@@ -6,6 +6,7 @@ import {
 } from '@yo/coach'
 import {
     Result,
+    SetLogs,
     type Clock,
     type ExerciseId,
     type LocalDate,
@@ -49,6 +50,16 @@ export interface TodayOverview {
     }
     /** Sessions whose next-morning pain answer is due. */
     readonly morningPainDue: readonly SessionId[]
+    /**
+     * Today's finished workout whose summary (힘든 정도, pain right after) was never
+     * answered — it ended while the app was closed, or the summary was left (trial #5,
+     * P12). The newest one; the screen offers to open its summary.
+     */
+    readonly summaryDue?: {
+        readonly sessionId: SessionId
+        readonly completedSets: number
+        readonly metSets: number
+    }
     /** The week's review can be done (last day of the plan week or later). */
     readonly reviewDue: boolean
     /** A workout was interrupted (app killed): offer to resume it. */
@@ -131,6 +142,11 @@ export class GetTodayOverview implements UseCase<TodayInput, TodayOverview> {
         const todays = sessions.filter((s) => s.date.equals(today))
         const trainedToday = todays.some((s) => s.setLogs.length > 0)
         const unfinished = await repos.sessions.unfinished()
+        const unanswered = todays
+            .filter(
+                (s) => s.isFinished && s.painAfter === undefined && s.hasWork()
+            )
+            .toSorted((a, b) => b.startedAt - a.startedAt)[0]
         const painPaused = []
         for (const id of program.painPaused) {
             const exercise = await repos.exercises.get(id)
@@ -168,6 +184,16 @@ export class GetTodayOverview implements UseCase<TodayInput, TodayOverview> {
                         !s.date.isBefore(today.addDays(-2))
                 )
                 .map((s) => s.id),
+            ...(unanswered
+                ? {
+                      summaryDue: {
+                          sessionId: unanswered.id,
+                          completedSets: unanswered.setLogs.length,
+                          metSets: unanswered.setLogs.filter(SetLogs.met)
+                              .length,
+                      },
+                  }
+                : {}),
             reviewDue: await this.reviews.isDue(today),
             ...(unfinished ? { unfinishedSessionId: unfinished.id } : {}),
             painPaused,

@@ -49,9 +49,10 @@ describe('trial #5 — the pain light on screen', () => {
             wrapper: providersFor(t),
         })
         const pain = await screen.findByTestId('summary.pain')
-        for (let i = 0; i < 8; i++)
-            await fireEvent.press(within(pain).getByLabelText('증가'))
-        expect(within(pain).getByText('8')).toBeTruthy()
+        await fireEvent.press(within(pain).getByLabelText('8'))
+        expect(
+            within(pain).getByLabelText('8').props.accessibilityState
+        ).toEqual(expect.objectContaining({ checked: true }))
         await fireEvent.press(screen.getByTestId('summary.save'))
         expect(await screen.findByText('빨강 · 중단')).toBeTruthy()
         // The hint says: choose nothing and it applies to the whole workout.

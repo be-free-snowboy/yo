@@ -1,5 +1,6 @@
 import type { PoseSource } from '@yo/application'
 import type { PoseFrame } from '@yo/motion'
+import { CameraPermissionStore } from './camera-permission'
 import { PoseFrameBus } from './frame-bus'
 
 /**
@@ -7,6 +8,12 @@ import { PoseFrameBus } from './frame-bus'
  * given another one: the app creates one source and mounts one camera view.
  */
 export const defaultPoseBus = new PoseFrameBus()
+
+/**
+ * The camera permission shared by every screen, reporting to `defaultPoseBus`. The
+ * React layer installs the VisionCamera driver on first use (`usePoseCameraPermission`).
+ */
+export const defaultCameraPermission = new CameraPermissionStore(defaultPoseBus)
 
 export interface PoseSourceOptions {
     /** The bus to attach to (default: `defaultPoseBus`, which `PoseCameraView` feeds). */

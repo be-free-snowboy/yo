@@ -40,6 +40,14 @@ export const GLYPHS = Object.freeze({
         d: 'M4.5 16a7.5 7.5 0 1 1 15 0M12 16l3.5-4.5',
         mode: 'stroke',
     },
+    speaker: {
+        d: 'M4 9.5h3.5L12 5.5v13l-4.5-4H4zM15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10',
+        mode: 'stroke',
+    },
+    speakerSlash: {
+        d: 'M4 9.5h3.5L12 5.5v13l-4.5-4H4zM15.5 9.5l5 5M20.5 9.5l-5 5',
+        mode: 'stroke',
+    },
 } satisfies Record<string, GlyphSpec>)
 
 export type IconName = keyof typeof GLYPHS

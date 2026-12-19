@@ -68,6 +68,9 @@ describe('타이머 운동: 오늘 → 컨디션 체크 → 실행 → 요약', 
         expect(screen.getByText('오늘 운동 끝')).toBeTruthy()
         expect(screen.getByText('목표 2개 중 2개 완료')).toBeTruthy()
 
+        // Nothing preselected (trial #5, P11): one tap still finishes for a user who
+        // felt fine, and the button says what it records.
+        expect(screen.getByText('통증 없이 기록하기')).toBeTruthy()
         await fireEvent.press(screen.getByTestId('summary.save'))
         expect(await screen.findByText('초록 · 계속')).toBeTruthy()
         const [session] = await t.repos.sessions.between(
@@ -79,7 +82,9 @@ describe('타이머 운동: 오늘 → 컨디션 체크 → 실행 → 요약', 
             true
         )
         expect(session?.light).toBe('green')
-        expect(session?.rpe).toBe(6)
+        expect(session?.painAfter).toBe(0)
+        // RPE untouched means skipped: the coach assumes one, never "6 as if answered".
+        expect(session?.rpe).toBeUndefined()
         expect(session?.readiness).toEqual({ sleep: 1, fatigue: 1, pain: 0 })
 
         await fireEvent.press(screen.getByTestId('pain.done'))

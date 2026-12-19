@@ -25,6 +25,8 @@ export interface TodayModel {
     readonly trainedToday: boolean
     readonly reviewDue: boolean
     readonly morningPainSessionId?: string
+    /** Today's finished workout whose summary is still unanswered (trial #5, P12). */
+    readonly summary?: { readonly sessionId: string; readonly detail: string }
     readonly unfinishedSessionId?: string
     /** Planned today but held back for red pain this week (P3): named, never silent. */
     readonly painPaused?: string
@@ -84,6 +86,17 @@ export function toTodayModel(overview: TodayOverview): TodayModel {
         trainedToday: overview.trainedToday,
         reviewDue: overview.reviewDue,
         ...(morning !== undefined ? { morningPainSessionId: morning } : {}),
+        ...(overview.summaryDue
+            ? {
+                  summary: {
+                      sessionId: overview.summaryDue.sessionId,
+                      detail: ko.today.summarySets(
+                          overview.summaryDue.completedSets,
+                          overview.summaryDue.metSets
+                      ),
+                  },
+              }
+            : {}),
         ...(overview.unfinishedSessionId !== undefined
             ? { unfinishedSessionId: overview.unfinishedSessionId }
             : {}),
