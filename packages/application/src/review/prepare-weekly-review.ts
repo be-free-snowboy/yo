@@ -67,6 +67,12 @@ export interface ReviewProposal {
     readonly aiFallback?: AiFallbackReason['kind']
     /** Model-written reason per exercise (AI only). */
     readonly aiReasons: ReadonlyMap<ExerciseId, string>
+    /**
+     * Set when next week is laid on the steady training days instead of the reviewed
+     * week's (a partial first week, or days no longer available; trial #3, N4). Keeping
+     * the current goals uses these days too.
+     */
+    readonly layoutDays?: readonly Weekday[]
     /** Every exercise stopped for pain: a gentle restart week without them. */
     readonly restart?: {
         readonly reason: string
@@ -149,6 +155,7 @@ export class PrepareWeeklyReview implements UseCase<
             rings: context.rings,
             feedback,
             aiReasons: new Map<ExerciseId, string>(),
+            ...(layoutDays ? { layoutDays } : {}),
         }
         if (review.restart) {
             const restart = this.restartWeek(profile, review, context)

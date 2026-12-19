@@ -173,14 +173,21 @@ export class KeepCurrentGoals implements UseCase<
                     goalFor.set(id, goal.id)
                 }
                 const days = emptyWeekDays()
-                for (const day of WEEKDAYS) {
-                    const mapped = (reviewed?.setPiecesOn(day) ?? []).flatMap(
-                        (id) => {
+                const mapIds = (pieceIds: readonly SetPieceId[]) => [
+                    ...new Set(
+                        pieceIds.flatMap((id) => {
                             const to = goalFor.get(id)
                             return to ? [to] : []
-                        }
-                    )
-                    days[day] = [...new Set(mapped)]
+                        })
+                    ),
+                ]
+                if (proposal.layoutDays && proposal.layoutDays.length > 0) {
+                    // A partial first week is not the schedule (trial #3, N4).
+                    const all = mapIds(reviewed?.allSetPieceIds() ?? [])
+                    for (const day of proposal.layoutDays) days[day] = [...all]
+                } else {
+                    for (const day of WEEKDAYS)
+                        days[day] = mapIds(reviewed?.setPiecesOn(day) ?? [])
                 }
                 const plan = WeekPlan.create({
                     id: ids.next<'WeekPlan'>('plan'),

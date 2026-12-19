@@ -75,4 +75,21 @@ describe('trial #3, N4 — onboarding on a Sunday', () => {
         const proposal = (await t.app.prepareReview.execute()).unwrap()
         expect(proposal.plan.plannedDays()).toEqual(['mon', 'sat'])
     })
+
+    it('keeping the current goals after a partial first week also uses the steady days', async () => {
+        const t = createTestApplication()
+        t.clock.setLocal('2026-12-13', '09:00')
+        const first = await onboard(t)
+        const pieces: SetPiece[] = []
+        for (const id of first.plan.allSetPieceIds()) {
+            const piece = await t.repos.setPieces.get(id)
+            if (piece) pieces.push(piece)
+        }
+        await trained(t.repos, ['2026-12-13'], pieces, { rpe: 6 })
+        t.clock.setLocal('2026-12-13', '20:00')
+        const proposal = (await t.app.prepareReview.execute()).unwrap()
+        const kept = (await t.app.keepCurrentGoals.execute(proposal)).unwrap()
+        expect(kept.plan.plannedDays()).toEqual(proposal.layoutDays)
+        expect(kept.plan.plannedDays().length).toBeGreaterThan(1)
+    })
 })

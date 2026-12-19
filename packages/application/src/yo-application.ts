@@ -19,6 +19,7 @@ import { AnalyzeReferenceClip } from './enrollment/analyze-reference-clip'
 import { FrameRecorder } from './enrollment/frame-recorder'
 import { RunMotionTrial } from './enrollment/run-motion-trial'
 import { SaveMotionTemplate } from './enrollment/save-motion-template'
+import { ArchiveExercise } from './exercises/archive-exercise'
 import { CreateExercise, ListExercises } from './exercises/exercise-catalog'
 import { EditGoal } from './goals/edit-goal'
 import { RemoveMotionTemplate } from './goals/remove-motion-template'
@@ -50,6 +51,7 @@ import {
     AcceptWeeklyReview,
     KeepCurrentGoals,
 } from './review/decide-weekly-review'
+import { ApplyScheduleSuggestion } from './review/apply-schedule-suggestion'
 import { PrepareWeeklyReview } from './review/prepare-weekly-review'
 import { GetPreferences, UpdatePreferences } from './settings/preferences'
 import { GetTodayOverview } from './today/get-today-overview'
@@ -121,6 +123,7 @@ export function createYoApplication(deps: ApplicationDeps) {
         painfulExercises: new MarkPainfulExercises({ uow }),
         exercises: new ListExercises(reads),
         createExercise: new CreateExercise(writes),
+        archiveExercise: new ArchiveExercise({ uow }),
         recorder: new FrameRecorder(deps.pose),
         analyzeReferenceClip: new AnalyzeReferenceClip({ repos }),
         motionTrial: new RunMotionTrial({ repos }),
@@ -133,6 +136,7 @@ export function createYoApplication(deps: ApplicationDeps) {
             ids,
             ...(deps.llm ? { llm: deps.llm } : {}),
         }),
+        applyScheduleSuggestion: new ApplyScheduleSuggestion({ ids }),
         acceptReview: new AcceptWeeklyReview({ uow }),
         keepCurrentGoals: new KeepCurrentGoals({ uow, ids }),
         weekReport: new GetWeekReport(reads),

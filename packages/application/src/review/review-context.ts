@@ -57,6 +57,7 @@ export class ReviewContextLoader {
         const exerciseById = new Map(
             (await repos.exercises.list()).map((e) => [e.id, e])
         )
+        const active = new Set(exerciseById.keys())
         const pieceIds = new Set<SetPieceId>([
             ...plan.allSetPieceIds(),
             ...(previousPlan?.allSetPieceIds() ?? []),
@@ -89,6 +90,9 @@ export class ReviewContextLoader {
                 exercises: [...exerciseById.values()],
                 histories,
                 sessions,
+                archived: new Set(
+                    [...exerciseById.keys()].filter((id) => !active.has(id))
+                ),
             },
             exerciseById,
             rings,

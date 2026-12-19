@@ -41,6 +41,11 @@ export interface ReviewInput {
      * next week is placed on each of these days.
      */
     readonly layoutDays?: readonly Weekday[]
+    /**
+     * Exercises the user archived ("보관"): they leave next week's plan with a "remove"
+     * line, and a paused one never comes back. Their history stays for reports.
+     */
+    readonly archived?: ReadonlySet<ExerciseId>
 }
 
 /** One line of the "무엇이 왜 바뀌었는지" comparison screen. */
@@ -101,6 +106,8 @@ export interface WeeklyReview {
 /** A freshly made goal version that must be stored on acceptance. */
 const wrap = (r: Result<SetPiece, ValidationError>) =>
     r.map((piece) => ({ piece, isNew: true }))
+
+const ARCHIVED_REASON = '보관한 운동이라 다음 주 계획에서 빼요.'
 
 const RESUME_REASON =
     '통증으로 쉬었던 운동을 가볍게 다시 시작해요. 다시 아프면 멈추고 전문가와 상담하세요.'
@@ -179,7 +186,29 @@ export class WeeklyReviewComposer {
             )
         }
 
+        for (const id of plan.allSetPieceIds()) {
+            const piece = pieces.get(id)
+            if (piece && input.archived?.has(piece.exerciseId))
+                replacement.set(id, null)
+        }
         for (const week of weeks) {
+            if (input.archived?.has(week.exercise.id)) {
+                if (diffs.some((d) => d.exerciseId === week.exercise.id))
+                    continue
+                diffs.push({
+                    exerciseId: week.exercise.id,
+                    name: week.exercise.name,
+                    before: { sets: week.goal.sets, target: week.goal.target },
+                    decision: {
+                        exerciseId: week.exercise.id,
+                        ruleId: 'archived',
+                        action: 'remove',
+                        reason: ARCHIVED_REASON,
+                    },
+                    changed: true,
+                })
+                continue
+            }
             const history =
                 historyOf(week.exercise.id).all().length > 0
                     ? historyOf(week.exercise.id)
@@ -546,6 +575,7 @@ export class WeeklyReviewComposer {
         )
         const out: { exercise: Exercise; days: Weekday[] }[] = []
         for (const exercise of byId.values()) {
+            if (input.archived?.has(exercise.id)) continue
             const easier = exercise.progression.easierVariantId
             if (inPlan.has(exercise.id) || (easier && inPlan.has(easier)))
                 continue
