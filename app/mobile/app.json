@@ -26,6 +26,11 @@
                 "android.permission.FOREGROUND_SERVICE",
                 "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
                 "android.permission.POST_NOTIFICATIONS"
+            ],
+            "blockedPermissions": [
+                "android.permission.READ_EXTERNAL_STORAGE",
+                "android.permission.WRITE_EXTERNAL_STORAGE",
+                "android.permission.RECORD_AUDIO"
             ]
         },
         "plugins": [
@@ -33,7 +38,9 @@
             [
                 "expo-audio",
                 {
-                    "enableBackgroundPlayback": true
+                    "enableBackgroundPlayback": true,
+                    "microphonePermission": false,
+                    "recordAudioAndroid": false
                 }
             ],
             "expo-sqlite",
@@ -48,6 +55,8 @@
             [
                 "expo-widgets",
                 {
+                    "bundleIdentifier": "com.befreesnowboy.yo.widgets",
+                    "groupIdentifier": "group.com.befreesnowboy.yo",
                     "widgets": []
                 }
             ]

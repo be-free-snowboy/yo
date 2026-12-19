@@ -10,6 +10,10 @@
  *
  * @param {import('@babel/core').ConfigAPI} api
  */
+// Function tests (not RegExps): Metro computes its cache key without a filename.
+const endsWith = (extension) => (filename) =>
+    typeof filename === 'string' && filename.endsWith(extension)
+
 const typescript = (isTSX) => [
     '@babel/plugin-transform-typescript',
     { isTSX, allowNamespaces: true, allowDeclareFields: true },
@@ -20,8 +24,8 @@ module.exports = function config(api) {
     return {
         presets: ['babel-preset-expo'],
         overrides: [
-            { test: /\.ts$/, plugins: [typescript(false)] },
-            { test: /\.tsx$/, plugins: [typescript(true)] },
+            { test: endsWith('.ts'), plugins: [typescript(false)] },
+            { test: endsWith('.tsx'), plugins: [typescript(true)] },
         ],
     }
 }

@@ -41,7 +41,8 @@ export function SummaryScreen() {
             .then((done) => {
                 if (done?.ok) setResult(done.value)
             })
-    const close = () => router.replace(Routes.today)
+    // Back to the tabs underneath the workout modals.
+    const close = () => router.dismissTo(Routes.today)
 
     return (
         <Screen

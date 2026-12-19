@@ -1,6 +1,6 @@
 import { ManualClock, seed, trained } from '@yo/application/testing'
 import { asId } from '@yo/domain'
-import { Slot } from 'expo-router'
+import { Stack } from 'expo-router'
 import {
     fireEvent,
     renderRouter,
@@ -12,7 +12,7 @@ import { ReviewScreen } from '../review/ReviewScreen'
 import { TodayScreen } from '../today/TodayScreen'
 
 const routes = {
-    _layout: () => <Slot />,
+    _layout: () => <Stack screenOptions={{ headerShown: false }} />,
     'today/index': TodayScreen,
     review: ReviewScreen,
 }

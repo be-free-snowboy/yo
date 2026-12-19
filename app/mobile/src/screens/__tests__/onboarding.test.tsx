@@ -4,13 +4,13 @@ import {
     screen,
     waitFor,
 } from 'expo-router/testing-library'
-import { Slot } from 'expo-router'
+import { Stack } from 'expo-router'
 import { createTestContainer, providersFor } from '../../testing/test-container'
 import { OnboardingScreen } from '../onboarding/OnboardingScreen'
 import { TodayScreen } from '../today/TodayScreen'
 
 const routes = {
-    _layout: () => <Slot />,
+    _layout: () => <Stack screenOptions={{ headerShown: false }} />,
     'today/index': TodayScreen,
     onboarding: OnboardingScreen,
 }

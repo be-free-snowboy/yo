@@ -1,5 +1,5 @@
 import { seed } from '@yo/application/testing'
-import { Slot } from 'expo-router'
+import { Stack } from 'expo-router'
 import {
     fireEvent,
     renderRouter,
@@ -13,7 +13,7 @@ import { SummaryScreen } from '../workout/SummaryScreen'
 import { WorkoutScreen } from '../workout/WorkoutScreen'
 
 const routes = {
-    _layout: () => <Slot />,
+    _layout: () => <Stack screenOptions={{ headerShown: false }} />,
     'today/index': TodayScreen,
     readiness: ReadinessScreen,
     workout: WorkoutScreen,
