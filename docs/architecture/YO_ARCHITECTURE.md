@@ -50,14 +50,13 @@ Cross-cutting invariants (non-negotiable, enforced by types and tests):
                       │  Expo Router screens · composition root ·     │
                       │  platform adapters (sqlite, audio, camera,    │
                       │  notifications, live activity, secure store)  │
-                      │  modules/yo-pose (Swift/Kotlin, MediaPipe)    │
-                      └───────┬───────────────────────┬──────────────┘
-                              │ uses                  │ renders with
-                      ┌───────▼──────────┐    ┌───────▼──────────┐
-                      │ @yo/application  │    │     @yo/ui        │
-                      │ use cases, ports │    │ Fitness-style     │
-                      └──┬────┬────┬─────┘    │ design system     │
-             ┌───────────┘    │    └───────┐  └──────────────────┘
+                      └──────┬──────────────────┬──────────────┬─────┘
+                             │ uses             │ renders with │ camera, PoseSource
+                      ┌──────▼───────────┐ ┌────▼─────────┐ ┌──▼────────────────┐
+                      │ @yo/application  │ │   @yo/ui     │ │ @yo/pose-native   │
+                      │ use cases, ports │ │ Fitness-style│ │ VisionCamera v5 + │
+                      └──┬────┬────┬─────┘ │ design system│ │ MediaPipe plugin  │
+             ┌───────────┘    │    └───────┐└──────────────┘ └───────────────────┘
      ┌───────▼──────┐ ┌───────▼──────┐ ┌───▼──────────┐ ┌──────────────────┐
      │  @yo/motion  │ │  @yo/coach   │ │   @yo/ai     │ │ @yo/persistence  │
      │ pose → reps, │ │ session,     │ │ context,     │ │ SQL schema,      │
@@ -82,7 +81,8 @@ Cross-cutting invariants (non-negotiable, enforced by types and tests):
 | `@yo/application` | `packages/application` | Use cases and the ports they need (repositories, unit of work, clock, local-time resolver, id generation, audio, notifications, live activity, keep-awake, secret store, backup store and files, LLM factory, pose source). The only place where domain services are orchestrated with side effects (§11).                          | domain, motion, coach, ai |
 | `@yo/persistence` | `packages/persistence` | `SqlDatabase` port, migration runner, schema, repository implementations of the application ports, backup export/import with versioned migration. Runs on `node:sqlite` in tests and `expo-sqlite` on device.                                                                                                                       | domain, application       |
 | `@yo/ui`          | `packages/ui`          | React Native design system modeled on Apple Fitness: tokens (colour, type, spacing, motion), activity rings, circular timer, big numerals, cards, buttons, segmented controls, steppers, list rows, haptics-aware pressables. No business logic.                                                                                    | react-native peers only   |
-| `@yo/mobile`      | `app/mobile`           | Expo SDK 58 app: Expo Router screens, composition root (DI), platform adapters, the `yo-pose` native module (VisionCamera v5 frame-processor plugin around MediaPipe Pose Landmarker Lite).                                                                                                                                         | everything above          |
+| `@yo/pose-native` | `packages/pose-native` | Native pose module (§10): VisionCamera v5 frame-processor plugin around MediaPipe Pose Landmarker Lite (Swift/Kotlin, Nitro), `PoseCameraView`, the `PoseSource` implementation, the raw → `PoseFrame` boundary, the Expo config plugin (camera permission, model).                                                                 | motion, application       |
+| `@yo/mobile`      | `app/mobile`           | Expo SDK 58 app: Expo Router screens, composition root (DI), platform adapters.                                                                                                                                                                                                                                                     | everything above          |
 
 Rules (checked by `scripts/check-architecture.mjs` in CI):
 
@@ -90,9 +90,12 @@ Rules (checked by `scripts/check-architecture.mjs` in CI):
 2. `@yo/domain`, `@yo/motion`, `@yo/coach` and `@yo/ai` are **pure**: no I/O, no
    `Date.now()`, no `Math.random()`, no platform globals. Time and randomness enter
    through arguments or ports.
-3. React, React Native and Expo are imported only by `@yo/ui` and `@yo/mobile`.
-4. Platform adapters live only in `app/mobile/src/adapters` (device) and
-   `packages/persistence` (SQL). Everything else is testable in plain Node.
+3. React, React Native and Expo are imported only by `@yo/ui`, `@yo/pose-native`
+   (outside its `src/core`) and `@yo/mobile`. No package depends on `@yo/pose-native`;
+   only the app does.
+4. Platform adapters live only in `app/mobile/src/adapters` (device),
+   `packages/persistence` (SQL) and `packages/pose-native` (camera and pose model; its
+   `src/core` stays platform-free). Everything else is testable in plain Node.
 
 ### 1.2 Design principles in code
 
@@ -463,10 +466,36 @@ All of time, randomness, sleeping, hashing, HTTP and secrets enter through ports
 - **Composition root.** `app/mobile/src/composition` builds adapters → repositories →
   use cases once, and exposes them through a React context. Screens call use cases,
   never adapters.
-- **Native pose module.** `app/mobile/modules/yo-pose`: Swift and Kotlin
-  frame-processor plugin for VisionCamera v5 wrapping MediaPipe Pose Landmarker (Lite,
-  CPU default, `LIVE_STREAM`), returning 33 landmarks + visibility + inference time.
-  Inference is paused during rest phases (thermal budget).
+- **Native pose module.** The workspace package `packages/pose-native`
+  (`@yo/pose-native`, ADR 0010), so the boundary is tested and versioned on its own;
+  the app depends on it and adds its config plugin. See its README.
+    - _Native plugin._ A Nitro HybridObject (`PoseLandmarkerPlugin`, Swift and Kotlin)
+      called from VisionCamera v5's frame worklet. It wraps MediaPipe Pose Landmarker
+      Lite on the CPU delegate in `VIDEO` mode (synchronous, so the frame is never read
+      after VisionCamera disposes it), keeps one landmarker, and answers `busy` for a
+      frame that arrives while one is in flight. A missing model, an unusable frame or a
+      failed inference is a status code, never a crash. Pixels are read in place (iOS) or
+      through one temporary bitmap (Android); no frame is stored or sent (invariant 1).
+    - _Raw format._ A flat number array: an 8-number header (version, status, epoch
+      timestamp, image size, inference ms, clockwise rotation to upright, mirrored) and,
+      for a pose, 33 × [x, y, z, visibility]. `toPoseFrame` (no React Native) turns it into
+      a `PoseFrame` in the upright, unmirrored image with the subject's own left/right,
+      rejects malformed input as a value, and turns a no-pose inference into a frame of
+      invisible landmarks so the 10 Hz gate still counts it. Timestamps are wall-clock
+      milliseconds because the gate mixes them with `Clock.now()` ticks.
+    - _Camera and source._ `PoseCameraView` runs the front camera (upright RGB VGA frames,
+      unmirrored for the landmarker; only the preview is flipped) and is active only while
+      the `PoseSource` from `createPoseSource()` is started: the workout stops the source
+      in rest phases, so inference is paused there (thermal budget). Results reach the
+      source through a frame bus with one subscriber; results of a stopped session and
+      non-increasing timestamps are dropped. Camera permission (Korean rationale),
+      camera-unavailable and plugin/model problems are shown in the view and exposed as
+      `usePoseCameraState().issue`.
+    - _Build._ The config plugin adds `NSCameraUsageDescription` and the Android `CAMERA`
+      permission and puts `pose_landmarker_lite.task` (downloaded from Google at prebuild,
+      SHA-256 verified, never committed) in the iOS bundle and Android assets. MediaPipe
+      comes from CocoaPods `MediaPipeTasksVision` and Maven
+      `com.google.mediapipe:tasks-vision` through autolinking.
 
 ## 11. Application layer (`@yo/application`)
 
