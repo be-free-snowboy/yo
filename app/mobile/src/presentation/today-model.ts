@@ -26,6 +26,8 @@ export interface TodayModel {
     readonly reviewDue: boolean
     readonly morningPainSessionId?: string
     readonly unfinishedSessionId?: string
+    /** Planned today but held back for red pain this week (P3): named, never silent. */
+    readonly painPaused?: string
 }
 
 const modeBadge = (item: TodayItem): { label: string; tone: Tone } =>
@@ -84,6 +86,13 @@ export function toTodayModel(overview: TodayOverview): TodayModel {
         ...(morning !== undefined ? { morningPainSessionId: morning } : {}),
         ...(overview.unfinishedSessionId !== undefined
             ? { unfinishedSessionId: overview.unfinishedSessionId }
+            : {}),
+        ...(overview.painPaused.length > 0
+            ? {
+                  painPaused: ko.today.painPaused(
+                      overview.painPaused.map((p) => p.name).join(', ')
+                  ),
+              }
             : {}),
     }
 }

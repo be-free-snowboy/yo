@@ -51,6 +51,9 @@ export const ko = {
         estimated: (min: number) => `약 ${min}분`,
         restDay: '오늘은 쉬는 날이에요',
         restDayMessage: '쉬는 것도 운동의 일부예요. 내일 다시 만나요.',
+        painPaused: (names: string) =>
+            `통증 때문에 이번 주는 쉬어요 · ${names}`,
+        painRestDay: '통증 때문에 오늘은 쉬어요',
         trainedToday: '오늘 운동을 마쳤어요',
         trainAgain: '한 번 더 하기',
         needsTrial: '시험 5회 필요',
@@ -129,7 +132,7 @@ export const ko = {
         whichHurt: '어느 운동이 아팠나요?',
         whichHurtHint:
             '고른 운동만 진행을 멈추거나 유지해요. 고르지 않으면 오늘 운동 전체에 적용돼요.',
-        noneHurt: '해당 없음',
+        applyToAll: '잘 모르겠어요 · 전체에 적용',
         confirmPainful: '선택 완료',
         seekAdvice: '전문가 상담을 권해요',
         done: '닫기',
@@ -184,6 +187,8 @@ export const ko = {
         goal: '첫 목표 (타이머)',
         create: '등록',
         motionLater: '동작은 등록 후 카메라로 녹화할 수 있어요.',
+        nextWeek:
+            '새 운동은 다음 주 계획부터 들어가요. 주간 리뷰에서 요일과 목표를 확인할 수 있어요.',
     },
     muscles: {
         quads: '허벅지 앞',

@@ -10,8 +10,9 @@ tags:
 - scrollUntilVisible:
       element:
           id: settings.days
+# Onboarded with every day: taking Saturday out must stick.
 - tapOn:
       text: 토, 토요일
 - assertVisible:
       text: 토, 토요일
-      checked: true
+      checked: false

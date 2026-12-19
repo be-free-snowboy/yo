@@ -12,7 +12,8 @@ import { useAction } from '../../hooks/useAction'
 /**
  * The pain traffic light after an answer (P3): the lamp and its one-line reason, the
  * "전문가 상담" advice on red, and — when not green — "어느 운동이 아팠나요?", which scopes
- * the light to the exercises named (unanswered, it applies to the whole session).
+ * the light to the exercises named (unanswered, it applies to the whole session; the
+ * screen never sends an empty answer, which would mean "none of them hurt").
  */
 export function PainFollowUp({
     result,
@@ -28,17 +29,21 @@ export function PainFollowUp({
     const [asked, setAsked] = useState(result.askWhichExercises)
     const verdict = result.verdict
 
+    // Nothing chosen: the light stays on the whole workout, as the hint says. An empty
+    // list would tell the use case "none of them hurt" and turn red into green (P3).
     const confirm = () =>
-        void action
-            .run(() =>
-                app.painfulExercises.execute({
-                    sessionId: result.sessionId,
-                    exerciseIds: painful,
-                })
-            )
-            .then((done) => {
-                if (done?.ok) setAsked(false)
-            })
+        painful.length === 0
+            ? setAsked(false)
+            : void action
+                  .run(() =>
+                      app.painfulExercises.execute({
+                          sessionId: result.sessionId,
+                          exerciseIds: painful,
+                      })
+                  )
+                  .then((done) => {
+                      if (done?.ok) setAsked(false)
+                  })
 
     return (
         <View style={{ gap: theme.spacing.lg }} testID="pain.followUp">
@@ -83,7 +88,7 @@ export function PainFollowUp({
                         title={
                             painful.length > 0
                                 ? ko.summary.confirmPainful
-                                : ko.summary.noneHurt
+                                : ko.summary.applyToAll
                         }
                         loading={action.pending}
                         onPress={confirm}

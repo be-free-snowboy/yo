@@ -4,6 +4,7 @@ import {
     Button,
     Card,
     EmptyState,
+    IconButton,
     ListRow,
     SegmentedControl,
     StatusBanner,
@@ -49,12 +50,14 @@ export function EnrollmentScreen() {
     if (query.status === 'failed')
         return (
             <Screen>
+                <CloseButton />
                 <ErrorNotice error={query.error} onRetry={query.reload} />
             </Screen>
         )
     if (!device.cameraAvailable)
         return (
             <Screen testID="enrollment.noCamera">
+                <CloseButton />
                 <EmptyState
                     title={ko.enrollment.title}
                     message={ko.enrollment.noCamera}
@@ -169,9 +172,17 @@ function Enrollment({ summary }: { readonly summary: ExerciseSummary }) {
 
     return (
         <Screen testID={`enrollment.${step.kind}`}>
-            <YoText variant="title1" rounded accessibilityRole="header">
-                {`${summary.exercise.name} · ${ko.enrollment.title}`}
-            </YoText>
+            <View style={[styles.titleRow, { gap: theme.spacing.md }]}>
+                <YoText
+                    variant="title1"
+                    rounded
+                    accessibilityRole="header"
+                    style={styles.fill}
+                >
+                    {`${summary.exercise.name} · ${ko.enrollment.title}`}
+                </YoText>
+                <CloseButton />
+            </View>
             {action.error ? <ErrorNotice error={action.error} /> : null}
             {camera ? (
                 <View
@@ -355,7 +366,28 @@ function Enrollment({ summary }: { readonly summary: ExerciseSummary }) {
     )
 }
 
+/**
+ * The flow is a full-screen modal (no swipe to dismiss on iOS): every state has a way
+ * out. Leaving mid-recording stops the camera (the recorder's unmount effect); nothing
+ * is saved before 템플릿 저장.
+ */
+function CloseButton() {
+    const router = useRouter()
+    return (
+        <IconButton
+            icon="close"
+            variant="gray"
+            accessibilityLabel={ko.common.close}
+            onPress={() => router.back()}
+            style={styles.end}
+            testID="enrollment.close"
+        />
+    )
+}
+
 const styles = StyleSheet.create({
+    titleRow: { flexDirection: 'row', alignItems: 'center' },
+    end: { alignSelf: 'flex-end' },
     camera: { height: 360, overflow: 'hidden' },
     fill: { flex: 1 },
     overlay: { position: 'absolute', top: 12, left: 12, right: 12 },

@@ -115,6 +115,9 @@ export function NewExerciseScreen() {
                     testID="newExercise.goal"
                 />
             </Card>
+            <YoText variant="footnote" tone="secondary">
+                {ko.newExercise.nextWeek}
+            </YoText>
             <YoText variant="footnote" tone="tertiary">
                 {ko.newExercise.motionLater}
             </YoText>

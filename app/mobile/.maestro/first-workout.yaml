@@ -12,6 +12,11 @@ tags:
           visible:
               id: readiness.screen
       commands:
+          # The start button appears only after the three answers are checked.
+          - tapOn: 잘 잤어요
+          - tapOn: 가뿐해요
+          - tapOn:
+                id: readiness.check
           - tapOn:
                 id: readiness.start
 - extendedWaitUntil:
@@ -46,6 +51,9 @@ tags:
       id: summary.screen
 - tapOn:
       id: summary.save
+# Pain 0 is green: no "어느 운동이 아팠나요?", only 닫기.
+- tapOn:
+      id: pain.done
 - extendedWaitUntil:
       visible:
           id: today.screen
