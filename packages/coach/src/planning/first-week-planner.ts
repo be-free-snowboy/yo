@@ -21,14 +21,21 @@ import {
 interface Slot {
     readonly name: string
     readonly muscles: readonly MuscleGroup[]
+    /** Library entries that define the slot by movement pattern, not by muscle. */
+    readonly keys?: readonly string[]
 }
 
+/**
+ * Stepping comes first and is defined by pattern: step-ups are the spec's headline
+ * workout, counted by the camera, and a user who owns a step box must get them
+ * (trial #2, M10).
+ */
 const SLOTS: readonly Slot[] = [
+    { name: 'stepping', muscles: [], keys: ['step-up', 'march'] },
     { name: 'legs', muscles: ['quads'] },
     { name: 'hips', muscles: ['glutes', 'hamstrings'] },
     { name: 'core', muscles: ['core'] },
     { name: 'push', muscles: ['chest', 'triceps'] },
-    { name: 'stepping', muscles: ['hipFlexors', 'calves'] },
 ]
 
 export interface FirstWeek {
@@ -64,11 +71,24 @@ export class FirstWeekPlanner {
         this.options = { ...DEFAULTS, ...options }
     }
 
+    /**
+     * `startDate` is the onboarding day. The first plan covers the rest of that week
+     * (from today, so the first workout can be today) or, when no available day is left
+     * in it, the next week; days before `startDate` stay empty, so the first review
+     * never counts them as missed (trial #2, M9).
+     */
     plan(
         profile: UserProfile,
-        weekStart: LocalDate,
+        startDate: LocalDate,
         ids: IdGenerator
     ): Result<FirstWeek, ValidationError> {
+        const thisWeek = startDate.startOfWeek(profile.weekStartsOn)
+        const remaining = this.daysFrom(profile, thisWeek, startDate)
+        const weekStart = remaining.length > 0 ? thisWeek : thisWeek.addDays(7)
+        const trainingDays =
+            remaining.length > 0
+                ? this.spacedDays(remaining)
+                : this.trainingDays(profile.availableDays)
         const entries = this.select(profile)
         if (entries.length === 0) {
             return Result.err(
@@ -132,14 +152,13 @@ export class FirstWeekPlanner {
         }
         const days = emptyWeekDays()
         const pieceIds: SetPieceId[] = setPieces.map((p) => p.id)
-        for (const day of this.trainingDays(profile.availableDays))
-            days[day] = [...pieceIds]
+        for (const day of trainingDays) days[day] = [...pieceIds]
         const plan = WeekPlan.create({
             id: ids.next<'WeekPlan'>('plan'),
             weekStart,
             days,
             status: 'proposed',
-            rationale: `${this.goalLabel(profile)} · 주 ${this.trainingDays(profile.availableDays).length}일로 시작해요.`,
+            rationale: `${this.goalLabel(profile)} · 주 ${trainingDays.length}일로 시작해요.`,
         })
         if (!plan.ok) return Result.err(plan.error)
         return Result.ok({ exercises, templates, setPieces, plan: plan.value })
@@ -164,10 +183,13 @@ export class FirstWeekPlanner {
                 .filter(
                     (e) =>
                         !chosen.includes(e) &&
-                        e.primary.some((m) => slot.muscles.includes(m))
+                        (slot.keys
+                            ? slot.keys.includes(e.key)
+                            : e.primary.some((m) => slot.muscles.includes(m)))
                 )
                 .toSorted(
                     (a, b) =>
+                        usesOwned(b) - usesOwned(a) ||
                         rank(b) - rank(a) ||
                         a.level - b.level ||
                         a.key.localeCompare(b.key)
@@ -175,6 +197,42 @@ export class FirstWeekPlanner {
             if (pick) chosen.push(pick)
         }
         return chosen
+    }
+
+    /** Available days of the week starting `weekStart`, on or after `from`, with their offsets. */
+    private daysFrom(
+        profile: UserProfile,
+        weekStart: LocalDate,
+        from: LocalDate
+    ): { day: Weekday; offset: number }[] {
+        const available = new Set(profile.availableDays)
+        return Array.from({ length: 7 }, (_, offset) => ({
+            date: weekStart.addDays(offset),
+            offset,
+        }))
+            .filter(
+                ({ date }) =>
+                    !date.isBefore(from) && available.has(date.weekday())
+            )
+            .map(({ date, offset }) => ({ day: date.weekday(), offset }))
+    }
+
+    /**
+     * Days of a partial first week: the first one (today, when available) and then, in
+     * calendar order, every next one that leaves a rest day in between, up to `maxDays`.
+     */
+    private spacedDays(
+        days: readonly { day: Weekday; offset: number }[]
+    ): Weekday[] {
+        const out: Weekday[] = []
+        let last = Number.NEGATIVE_INFINITY
+        for (const { day, offset } of days) {
+            if (out.length >= this.options.maxDays) break
+            if (offset - last < 2) continue
+            out.push(day)
+            last = offset
+        }
+        return out
     }
 
     /** Spreads training days as evenly as the available days allow. */
@@ -210,6 +268,11 @@ export class FirstWeekPlanner {
             profile.goal
         ]
     }
+}
+
+/** Prefers what the user said they own: a step box means step-ups (M10). */
+function usesOwned(entry: LibraryEntry): number {
+    return entry.equipment.length > 0 ? 1 : 0
 }
 
 /** Prefers camera-countable exercises (zero-touch workouts). */

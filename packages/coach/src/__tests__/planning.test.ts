@@ -2,12 +2,18 @@ import { describe, expect, it } from 'vitest'
 import {
     ActionPlans,
     BODY_AREAS,
+    ExerciseLibrary,
     LocalDate,
     SequentialIdGenerator,
     UserProfile,
     asId,
 } from '@yo/domain'
-import { ActionPlanSchedule, FirstWeekPlanner, weekdayLabel } from '../index'
+import {
+    ActionPlanSchedule,
+    FirstWeekPlanner,
+    WeeklyReviewComposer,
+    weekdayLabel,
+} from '../index'
 
 const monday = LocalDate.of('2026-12-14')
 const profile = (
@@ -151,5 +157,83 @@ describe('ActionPlanSchedule', () => {
         )
         expect(early[0]?.date.toString()).toBe('2026-12-14')
         expect(weekdayLabel('sun')).toBe('일')
+    })
+})
+
+describe('FirstWeekPlanner — onboarding day and equipment (trial #2, M9, M10)', () => {
+    const planner = new FirstWeekPlanner()
+
+    it('starts on the onboarding day and leaves earlier days empty, so the first review is fair', () => {
+        const friday = LocalDate.of('2026-12-18')
+        const week = planner
+            .plan(
+                profile({ availableDays: ['mon', 'wed', 'fri', 'sat', 'sun'] }),
+                friday,
+                new SequentialIdGenerator()
+            )
+            .unwrap()
+        expect(week.plan.weekStart.toString()).toBe('2026-12-14')
+        expect(week.plan.plannedDays()).toEqual(['fri', 'sun'])
+        expect(week.plan.rationale).toContain('주 2일')
+        // Full first session on Friday → adherence 1/2 after Friday, never "주 3일 대신 1일".
+        const review = new WeeklyReviewComposer().adherence(week.plan, [])
+        expect(review.plannedDays).toBe(2)
+    })
+
+    it('moves to next week when no available day is left, and honours a Sunday week start', () => {
+        const saturday = LocalDate.of('2026-12-19')
+        const week = planner
+            .plan(
+                profile({ availableDays: ['mon', 'wed'] }),
+                saturday,
+                new SequentialIdGenerator()
+            )
+            .unwrap()
+        expect(week.plan.weekStart.toString()).toBe('2026-12-21')
+        expect(week.plan.plannedDays()).toEqual(['mon', 'wed'])
+        const sunStart = planner
+            .plan(
+                profile({
+                    availableDays: ['sun', 'tue', 'thu'],
+                    weekStartsOn: 'sun',
+                }),
+                LocalDate.of('2026-12-15'),
+                new SequentialIdGenerator()
+            )
+            .unwrap()
+        expect(sunStart.plan.weekStart.toString()).toBe('2026-12-13')
+        expect(sunStart.plan.plannedDays()).toEqual(['tue', 'thu'])
+    })
+
+    it('uses the equipment the user owns: a step box owner gets step-ups', () => {
+        for (const goal of ['rehab', 'fitness'] as const) {
+            const p = profile({
+                goal,
+                equipment: ['stepBox', 'mat', 'chair', 'wall'],
+                ...(goal === 'rehab' ? { medicalNoticeAcceptedAt: 1 } : {}),
+            })
+            const keys = planner.select(p).map((e) => e.key)
+            expect(keys, goal).toContain('step-up')
+            for (const item of p.equipment) {
+                const possible = new ExerciseLibrary()
+                    .all()
+                    .some(
+                        (e) =>
+                            e.equipment.includes(item) &&
+                            e.goals.includes(goal) &&
+                            e.level <= (goal === 'rehab' ? 1 : 2)
+                    )
+                if (possible)
+                    expect(
+                        planner
+                            .select(p)
+                            .some((e) => e.equipment.includes(item)),
+                        `${goal} ${item}`
+                    ).toBe(true)
+            }
+        }
+        expect(
+            planner.select(profile({ equipment: [] })).map((e) => e.key)
+        ).toContain('march')
     })
 })

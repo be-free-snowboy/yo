@@ -52,6 +52,7 @@ export class MonthCalendarBuilder {
         const first = anyDay.startOfMonth()
         const last = first.addDays(first.daysInMonth() - 1)
         const historyList = [...histories]
+        const planFor = (date: LocalDate) => planOn(plans, date)
         const weeks: CalendarWeek[] = []
         for (
             let start = first.startOfWeek(weekStartsOn);
@@ -59,38 +60,38 @@ export class MonthCalendarBuilder {
             start = start.addDays(7)
         ) {
             const end = start.addDays(6)
-            const plan =
-                plans.find(
-                    (p) => p.weekStart.equals(start) && p.status !== 'proposed'
-                ) ??
-                plans.find((p) => p.contains(start) && p.status !== 'proposed')
-            const days = Array.from({ length: 7 }, (_, i) => {
-                const date = start.addDays(i)
-                const dayPlan = plan?.contains(date)
-                    ? plan
-                    : plans.find(
-                          (p) => p.contains(date) && p.status !== 'proposed'
-                      )
-                return {
-                    date,
-                    inMonth:
-                        date.month() === first.month() &&
-                        date.year() === first.year(),
-                    rings: this.rings.day(date, dayPlan, sessions),
-                }
-            })
+            const dates = Array.from({ length: 7 }, (_, i) => start.addDays(i))
+            const days = dates.map((date) => ({
+                date,
+                inMonth:
+                    date.month() === first.month() &&
+                    date.year() === first.year(),
+                rings: this.rings.day(date, planFor(date), sessions),
+            }))
+            const rings = this.rings.span(dates, planFor, sessions)
             const changedGoals = historyList.filter(
                 (h) => h.changesBetween(start, end).length > 0
             ).length
             weeks.push({
                 weekStart: start,
                 days,
-                ...(plan ? { rings: this.rings.week(plan, sessions) } : {}),
+                ...(rings ? { rings } : {}),
                 changedGoals,
             })
         }
         return { year: first.year(), month: first.month(), weeks }
     }
+}
+
+/** The plan that applies to a date: active first, then archived; proposals never count. */
+export function planOn(
+    plans: readonly WeekPlan[],
+    date: LocalDate
+): WeekPlan | undefined {
+    const covering = plans.filter(
+        (p) => p.contains(date) && p.status !== 'proposed'
+    )
+    return covering.find((p) => p.status === 'active') ?? covering[0]
 }
 
 export const weekdayHeaders = (weekStartsOn: Weekday): string[] =>

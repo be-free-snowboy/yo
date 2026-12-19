@@ -83,6 +83,41 @@ export class RingCalculator {
         )
     }
 
+    /**
+     * Rings over any run of days (a calendar row), each day scored against the plan that
+     * covers it. Plans need not line up with the row (e.g. Monday plans in a Sunday-start
+     * calendar; trial #2, m1).
+     */
+    span(
+        dates: readonly LocalDate[],
+        planFor: (date: LocalDate) => WeekPlan | undefined,
+        sessions: readonly Session[]
+    ): Rings | undefined {
+        const keys = new Set(dates.map((d) => d.toString()))
+        const inSpan = sessions.filter((s) => keys.has(s.date.toString()))
+        let plannedSets = 0
+        let plannedDays = 0
+        for (const date of dates) {
+            const plan = planFor(date)
+            const sets =
+                plan && plan.contains(date) ? this.plannedSetsOn(plan, date) : 0
+            plannedSets += sets
+            if (sets > 0) plannedDays++
+        }
+        if (plannedDays === 0) return undefined
+        const trained = new Set(
+            inSpan
+                .filter((s) => s.setLogs.length > 0)
+                .map((s) => s.date.toString())
+        ).size
+        return this.rings(
+            plannedSets,
+            inSpan.flatMap((s) => s.setLogs),
+            plannedDays,
+            Math.min(trained, plannedDays)
+        )
+    }
+
     private plannedSetsOn(plan: WeekPlan, date: LocalDate): number {
         return plan
             .setPiecesOnDate(date)

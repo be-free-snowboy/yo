@@ -4,6 +4,7 @@ import {
     LocalDate,
     SequentialIdGenerator,
     SetPiece,
+    WeekPlan,
     asId,
     type SetPieceId,
 } from '@yo/domain'
@@ -18,6 +19,7 @@ import {
     changePhrase,
     changeSentence,
     josa,
+    planOn,
     weekdayHeaders,
 } from '../index'
 import { exercise, motion } from './fixtures'
@@ -468,5 +470,52 @@ describe('feedback sentences for every action (trial #2, m2)', () => {
         const diff = d(action, a)
         expect(changePhrase(diff)).toBe(phrase)
         expect(changeSentence(diff)).toBe(sentence)
+    })
+})
+
+describe('calendar rows against plans that do not line up (trial #2, m1)', () => {
+    it('scores a Sunday-start row from the Monday plans it overlaps, and prefers the active plan', () => {
+        const sessions = ['2026-12-07', '2026-12-09', '2026-12-11'].map(
+            (date) =>
+                session(
+                    { date, sets: { step: [10, 10, 10], plank: [40, 40] } },
+                    goals
+                )
+        )
+        const month = new MonthCalendarBuilder(lookup).build(
+            day('2026-12-19'),
+            'sun',
+            [plan],
+            sessions,
+            []
+        )
+        const row = (start: string) =>
+            month.weeks.find((w) => w.weekStart.toString() === start)
+        expect(row('2026-12-06')?.rings).toMatchObject({
+            plannedDays: 3,
+            trainedDays: 3,
+            completedSets: 15,
+            consistency: 1,
+        })
+        expect(row('2026-12-13')?.rings).toBeUndefined()
+        const archived = WeekPlan.create({
+            ...plan.toProps(),
+            id: asId('old'),
+            status: 'archived',
+            days: { ...plan.days, tue: [stepGoal.id] },
+        }).unwrap()
+        expect(planOn([archived, plan], day('2026-12-08'))?.id).toBe('p1')
+        expect(planOn([archived], day('2026-12-08'))?.id).toBe('old')
+        const both = new MonthCalendarBuilder(lookup).build(
+            day('2026-12-19'),
+            'mon',
+            [archived, plan],
+            sessions,
+            []
+        )
+        expect(both.weeks[1]?.rings).toMatchObject({
+            plannedDays: 3,
+            consistency: 1,
+        })
     })
 })
