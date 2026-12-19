@@ -1,1 +1,1 @@
-export const PACKAGE = '@yo/application' as const
+export * from './ports'
