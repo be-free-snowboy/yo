@@ -277,15 +277,28 @@ export class AiPlanSanitizer {
         }
 
         for (const entry of context.refs.values())
-            this.fillMissing(entry, days, placedOn, violations)
+            this.fillMissing(
+                entry,
+                days,
+                placedOn,
+                context.availableDays,
+                violations
+            )
         return days
     }
 
-    /** Puts an under-placed rule-engine exercise back on the rule engine's own days. */
+    /**
+     * Puts an under-placed rule-engine exercise back on the rule engine's own days, but
+     * only on days the user can train: a rule day that is no longer available (the user
+     * changed their days since the layout was made) is replaced by another available day,
+     * never kept (trial #3, N3). With too few available days the exercise stays
+     * under-placed, which only lowers the week's volume.
+     */
     private fillMissing(
         entry: RefEntry,
         days: Record<Weekday, SetPieceId[]>,
         placedOn: Map<string, Set<Weekday>>,
+        availableDays: readonly Weekday[],
         violations: Violation[]
     ): void {
         if (!entry.setPieceId) return
@@ -298,7 +311,20 @@ export class AiPlanSanitizer {
         const on = placedOn.get(entry.ref) ?? new Set<Weekday>()
         if (on.size >= entry.ruleDays.length) return
         violations.push({ code: 'missing_placement', ref: entry.ref })
-        for (const day of entry.ruleDays) {
+        for (const day of entry.ruleDays)
+            if (!availableDays.includes(day))
+                violations.push({
+                    code: 'unavailable_day',
+                    ref: entry.ref,
+                    weekday: day,
+                })
+        const candidates = [
+            ...entry.ruleDays.filter((d) => availableDays.includes(d)),
+            ...WEEKDAYS.filter(
+                (d) => availableDays.includes(d) && !entry.ruleDays.includes(d)
+            ),
+        ]
+        for (const day of candidates) {
             if (on.size >= entry.ruleDays.length) break
             if (on.has(day)) continue
             on.add(day)

@@ -381,7 +381,8 @@ days and (b) word the change reasons and the three feedback sentences.
 3. `AiPlanSanitizer` drops unknown refs, red-light exercises, days outside
    availability, duplicate placements and placements beyond the rule engine's day count
    (more days would raise weekly volume); re-places rule-engine exercises the answer left
-   out on the rule engine's own days; ignores any extra field (so a model can never set a
+   out on the rule engine's own days that are still available (else on other available
+   days, never on an unavailable one); ignores any extra field (so a model can never set a
    number); strips control characters, URLs and markup and bounds text length. Every
    correction is a reported violation. The result is a `proposed` `WeekPlan` over the
    rule engine's own SetPiece ids. A red-light exercise is never scheduled, even if the
