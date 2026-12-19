@@ -318,6 +318,14 @@ export class PrepareWeeklyReview implements UseCase<
             onboarded.isAfter(plan.weekStart) &&
             !onboarded.isAfter(plan.weekEnd)
         if (!outside && !partialFirstWeek) return undefined
+        // A week cut short by a late review follows a full week the user already
+        // trained on: its days are the user's schedule (perhaps one they shortened with
+        // the review's suggestion), so they come back rather than the default spacing
+        // (trial #4, D1).
+        const previous = input.previousPlan
+            ?.plannedDays()
+            .filter((d) => available.has(d))
+        if (!outside && previous && previous.length > 0) return previous
         return new FirstWeekPlanner(new ExerciseLibrary()).trainingDays(
             profile.availableDays
         )

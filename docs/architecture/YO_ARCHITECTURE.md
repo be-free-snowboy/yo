@@ -532,7 +532,9 @@ stable codes (`app.not_onboarded`, `workout.nothing_today`, `review.stale`, …)
   planned day is left), and deciding records the day as `plan.schedule_started_on`. The
   user never reviews a string of empty weeks. A review done late inside the proposed
   week (after its first day) is handled the same way, so days that had no plan are never
-  counted as missed (trial #4, D1). The due week is found however long the user was away
+  counted as missed (trial #4, D1); the review after such a week lays the next one on
+  the days of the full week before it (the user's schedule, possibly shortened), and
+  only falls back to the steady days when there is none. The due week is found however long the user was away
   (the search widens to the whole history; trial #4, C1).
 - **Archive.** `ArchiveExercise` takes an exercise out of today and every list at once
   (the last active one cannot go); the next review removes it from the plan with a

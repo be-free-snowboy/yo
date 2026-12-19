@@ -102,3 +102,30 @@ describe('trial #4 — a late review never counts days that had no plan (D1)', (
         expect(proposal.startsScheduleOn).toBeUndefined()
     })
 })
+
+describe('trial #4 — a late review keeps the schedule the user chose (D1)', () => {
+    it('two days a week, review late on Wednesday: the week after is two days again', async () => {
+        const t = createTestApplication()
+        const seeded = await seed(
+            t.repos,
+            [{ key: 'squat', sets: 2, reps: 10 }],
+            { date: '2026-12-07', days: ['mon', 'fri'] }
+        )
+        await trained(t.repos, ['2026-12-07', '2026-12-11'], seeded.pieces, {
+            rpe: 6,
+        })
+        t.clock.setLocal('2026-12-16', '08:00') // Wednesday of the next week
+        const late = (await t.app.prepareReview.execute()).unwrap()
+        expect(late.plan.plannedDays()).toEqual(['fri'])
+        ;(await t.app.acceptReview.execute(late)).unwrap()
+        await trained(
+            t.repos,
+            ['2026-12-18'],
+            [(await t.repos.setPieces.get(late.plan.allSetPieceIds()[0]!))!],
+            { rpe: 6 }
+        )
+        t.clock.setLocal('2026-12-20', '20:00')
+        const next = (await t.app.prepareReview.execute()).unwrap()
+        expect(next.plan.plannedDays()).toEqual(['mon', 'fri'])
+    })
+})
