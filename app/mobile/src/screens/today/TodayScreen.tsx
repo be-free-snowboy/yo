@@ -184,6 +184,13 @@ function TodayContent({
                     </YoText>
                 </Card>
             ) : null}
+            {model.painPaused ? (
+                <StatusBanner
+                    tone="danger"
+                    message={`${model.painPaused}. ${ko.common.notMedicalAdvice}`}
+                    testID="today.painPaused"
+                />
+            ) : null}
             {model.rings ? (
                 <RingSummary title={ko.today.weekRings} values={model.rings} />
             ) : null}
@@ -238,7 +245,11 @@ function TodayContent({
                 </View>
             ) : (
                 <EmptyState
-                    title={ko.today.restDay}
+                    title={
+                        model.painPaused
+                            ? ko.today.painRestDay
+                            : ko.today.restDay
+                    }
                     message={ko.today.restDayMessage}
                     icon="figure"
                 />
