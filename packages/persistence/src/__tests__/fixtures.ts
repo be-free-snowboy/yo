@@ -227,13 +227,15 @@ export function fullSession(
         }).unwrap(),
         painAfter: PainScore.of(2),
         painNextMorning: PainScore.of(1),
-        light: 'green',
+        light: 'yellow',
+        painfulExercises: [exerciseId('ex.step-up')],
         minimal: false,
         setLogs: [
             setLog(sid, exerciseId('ex.step-up'), pieceId('sp.step.1'), 0),
             setLog(sid, exerciseId('ex.step-up'), pieceId('sp.step.1'), 1, {
                 achieved: 8,
                 countedBy: 'manual',
+                adjusted: true,
             }),
             setLog(sid, exerciseId('ex.plank'), pieceId('sp.plank.1'), 0, {
                 achieved: 30,

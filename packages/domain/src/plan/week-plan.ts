@@ -135,9 +135,12 @@ export class WeekPlan implements WeekPlanProps {
     /** Swaps one goal for another everywhere (e.g. an accepted revision). */
     replaceSetPiece(from: SetPieceId, to: SetPieceId): WeekPlan {
         const days = emptyWeekDays()
-        for (const d of WEEKDAYS)
-            days[d] = this.days[d].map((id) => (id === from ? to : id))
-        return new WeekPlan({ ...this.toProps(), days })
+        for (const d of WEEKDAYS) {
+            const mapped = this.days[d].map((id) => (id === from ? to : id))
+            // A day already holding `to` keeps it once (trial #2, m9).
+            days[d] = [...new Set(mapped)]
+        }
+        return WeekPlan.create({ ...this.toProps(), days }).unwrap()
     }
 
     toProps(): WeekPlanProps {

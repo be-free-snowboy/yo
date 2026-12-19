@@ -165,7 +165,7 @@ describe('corrupt rows surface as PersistenceCorruptionError', () => {
             "INSERT INTO sessions (id, date, started_at, minimal) VALUES ('s.2', '2026-03-02', 1, 0)"
         )
         await db.run(
-            "INSERT INTO set_logs VALUES ('s.2', 'sp', 0, 0, 'ex', 5, 10, 'time', 'camera', 0, NULL, NULL, 1, 2)"
+            "INSERT INTO set_logs VALUES ('s.2', 'sp', 0, 0, 'ex', 5, 10, 'time', 'camera', 0, NULL, NULL, 1, 2, 0)"
         )
         expect(
             (await corruption(repos.sessions.get(sessionId('s.1')))).details

@@ -7,6 +7,7 @@ import {
     Rpe,
     Session,
     SetLogs,
+    type ExerciseId,
     type SetLog,
     type ValidationError,
 } from '@yo/domain'
@@ -26,6 +27,7 @@ export const SET_LOG_DATA = D.object({
     corrections: D.integer(),
     range: D.number().optional(),
     avgHz: D.number().optional(),
+    adjusted: D.boolean().optional(),
     startedAt: D.integer(),
     endedAt: D.integer(),
 })
@@ -47,6 +49,7 @@ export const SESSION_DATA = D.object({
     painAfter: D.integer().optional(),
     painNextMorning: D.integer().optional(),
     light: D.oneOf(PAIN_LIGHTS).optional(),
+    painfulExercises: D.array(D.string()).optional(),
     minimal: D.boolean(),
     /** In the order the sets were recorded. */
     setLogs: D.array(SET_LOG_DATA),
@@ -80,6 +83,10 @@ export class SessionCodec {
             ...present('painAfter', session.painAfter),
             ...present('painNextMorning', session.painNextMorning),
             ...present('light', session.light),
+            ...present(
+                'painfulExercises',
+                session.painfulExercises && [...session.painfulExercises]
+            ),
             minimal: session.minimal,
             setLogs: session.setLogs.map((log) => this.logToData(log)),
         }
@@ -104,6 +111,12 @@ export class SessionCodec {
             PainScore.parse(v)
         )
         if (!painNextMorning.ok) return Result.err(painNextMorning.error)
+        const painful: ExerciseId[] = []
+        for (const raw of data.painfulExercises ?? []) {
+            const parsed = parseId<'Exercise'>(raw)
+            if (!parsed.ok) return Result.err(parsed.error)
+            painful.push(parsed.value)
+        }
         const setLogs: SetLog[] = []
         for (const raw of data.setLogs) {
             const log = this.logToDomain(raw)
@@ -121,6 +134,9 @@ export class SessionCodec {
             ...present('painAfter', painAfter.value),
             ...present('painNextMorning', painNextMorning.value),
             ...present('light', data.light),
+            ...(data.painfulExercises !== undefined
+                ? { painfulExercises: painful }
+                : {}),
             minimal: data.minimal,
             setLogs,
         })
@@ -139,6 +155,7 @@ export class SessionCodec {
             corrections: log.corrections,
             ...present('range', log.range),
             ...present('avgHz', log.avgHz),
+            ...(log.adjusted ? { adjusted: true } : {}),
             startedAt: log.startedAt,
             endedAt: log.endedAt,
         }
@@ -151,8 +168,10 @@ export class SessionCodec {
         if (!exerciseId.ok) return Result.err(exerciseId.error)
         const setPieceId = parseId<'SetPiece'>(data.setPieceId)
         if (!setPieceId.ok) return Result.err(setPieceId.error)
+        const { adjusted, ...rest } = data
         return SetLogs.create({
-            ...data,
+            ...rest,
+            ...(adjusted ? { adjusted: true } : {}),
             sessionId: sessionId.value,
             exerciseId: exerciseId.value,
             setPieceId: setPieceId.value,

@@ -161,7 +161,17 @@ export class SetPiece implements SetPieceProps {
     revise(
         nextId: SetPieceId,
         changes: { sets?: number; target?: Target; restSec?: number },
-        meta: { validFrom: LocalDate; source: GoalSource; reason?: string },
+        meta: {
+            validFrom: LocalDate
+            source: GoalSource
+            reason?: string
+            /**
+             * Revision number to stamp. Defaults to the parent's + 1, which is only right
+             * for a linear chain: use `GoalHistory.revise`, which takes it from the whole
+             * history (trial #2, M11).
+             */
+            revision?: number
+        },
         exercise: Exercise
     ): Result<SetPiece, ValidationError> {
         if (exercise.id !== this.exerciseId) {
@@ -183,6 +193,14 @@ export class SetPiece implements SetPieceProps {
         const target = changes.target ?? this.target
         if (target.type === 'reps' && !exercise.isMotionCapable())
             return Result.err(repsNeedTemplate())
+        if (meta.revision !== undefined && meta.revision <= this.revision) {
+            return Result.err(
+                new ValidationError(
+                    'set_piece.revision',
+                    'A revision must be newer than the version it replaces'
+                )
+            )
+        }
         if (nextId === this.id) {
             return Result.err(
                 new ValidationError(
@@ -194,7 +212,7 @@ export class SetPiece implements SetPieceProps {
         return SetPiece.build({
             id: nextId,
             exerciseId: this.exerciseId,
-            revision: this.revision + 1,
+            revision: meta.revision ?? this.revision + 1,
             supersedes: this.id,
             sets: changes.sets ?? this.sets,
             target,

@@ -23,6 +23,12 @@ export interface SetLog {
     readonly range?: number
     /** Achieved pose-inference rate (count-quality diagnostic). */
     readonly avgHz?: number
+    /**
+     * The set was done at a dose lighter than the goal (readiness-adjusted or the
+     * 5-minute minimum session). It counts for rings and consistency, never as evidence
+     * that the goal is easy (trial #2, M4).
+     */
+    readonly adjusted?: boolean
     readonly startedAt: number
     readonly endedAt: number
 }

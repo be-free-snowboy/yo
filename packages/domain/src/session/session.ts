@@ -1,6 +1,6 @@
 import { Result } from '../shared/result'
 import { ValidationError } from '../shared/errors'
-import type { PlanId, SessionId } from '../shared/ids'
+import type { ExerciseId, PlanId, SessionId } from '../shared/ids'
 import type { LocalDate } from '../shared/local-date'
 import type { PainScore, Rpe } from '../shared/values'
 import type { ReadinessCheck } from './readiness'
@@ -20,6 +20,12 @@ export interface SessionProps {
     readonly painAfter?: PainScore
     readonly painNextMorning?: PainScore
     readonly light?: PainLight
+    /**
+     * Exercises the user named as painful when the light was not green ("어느 운동이
+     * 아팠나요?"). Absent means unanswered: then the light applies to every exercise of
+     * the session (trial #2, M8).
+     */
+    readonly painfulExercises?: readonly ExerciseId[]
     /** The 5-minute minimum version (counts for consistency). */
     readonly minimal: boolean
     readonly setLogs: readonly SetLog[]
@@ -37,6 +43,7 @@ export class Session implements SessionProps {
     declare readonly painAfter?: PainScore
     declare readonly painNextMorning?: PainScore
     declare readonly light?: PainLight
+    declare readonly painfulExercises?: readonly ExerciseId[]
     declare readonly minimal: boolean
     declare readonly setLogs: readonly SetLog[]
 
@@ -103,10 +110,30 @@ export class Session implements SessionProps {
                 )
             )
         }
+        if (props.painfulExercises !== undefined) {
+            const performed = new Set(props.setLogs.map((l) => l.exerciseId))
+            const unknown = props.painfulExercises.find(
+                (id) => !performed.has(id)
+            )
+            if (unknown !== undefined)
+                return Result.err(
+                    new ValidationError(
+                        'session.painful_exercise',
+                        `Painful exercise ${unknown} was not performed in this session`
+                    )
+                )
+        }
         return Result.ok(
             new Session({
                 ...props,
                 setLogs: Object.freeze([...props.setLogs]),
+                ...(props.painfulExercises !== undefined
+                    ? {
+                          painfulExercises: Object.freeze([
+                              ...new Set(props.painfulExercises),
+                          ]),
+                      }
+                    : {}),
             })
         )
     }
@@ -177,6 +204,21 @@ export class Session implements SessionProps {
 
     withMorningPain(pain: PainScore, light: PainLight): Session {
         return this.with({ painNextMorning: pain, light })
+    }
+
+    /** The answer to "어느 운동이 아팠나요?". Only exercises of this session. */
+    withPainfulExercises(
+        ids: readonly ExerciseId[]
+    ): Result<Session, ValidationError> {
+        return Session.restore({ ...this.toProps(), painfulExercises: ids })
+    }
+
+    /** The pain light that applies to one exercise of this session. */
+    lightFor(exerciseId: ExerciseId): PainLight | undefined {
+        if (this.light === undefined || this.light === 'green')
+            return this.light
+        if (this.painfulExercises === undefined) return this.light
+        return this.painfulExercises.includes(exerciseId) ? this.light : 'green'
     }
 
     /** Distinct days with at least one recorded set count as trained days. */

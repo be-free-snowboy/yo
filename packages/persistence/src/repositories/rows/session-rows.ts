@@ -18,6 +18,7 @@ const SESSION_COLUMNS = [
     'pain_next_morning',
     'light',
     'minimal',
+    'painful_exercises',
 ] as const
 const LOG_COLUMNS = [
     'session_id',
@@ -34,6 +35,7 @@ const LOG_COLUMNS = [
     'avg_hz',
     'started_at',
     'ended_at',
+    'adjusted',
 ] as const
 type SessionColumn = (typeof SESSION_COLUMNS)[number]
 
@@ -63,6 +65,10 @@ export class SessionRows {
             pain_next_morning: session.painNextMorning ?? null,
             light: session.light ?? null,
             minimal: session.minimal ? 1 : 0,
+            painful_exercises:
+                session.painfulExercises === undefined
+                    ? null
+                    : JSON.stringify(session.painfulExercises),
         }
     }
 
@@ -82,6 +88,7 @@ export class SessionRows {
             log.avgHz ?? null,
             log.startedAt,
             log.endedAt,
+            log.adjusted ? 1 : 0,
         ])
     }
 
@@ -108,6 +115,7 @@ export class SessionRows {
             painNextMorning: nullable(row.pain_next_morning),
             light: nullable(row.light),
             minimal: flag(row.minimal),
+            painfulExercises: jsonList(row.painful_exercises),
             setLogs: logs.map((log) => ({
                 sessionId: log.session_id,
                 exerciseId: log.exercise_id,
@@ -122,8 +130,19 @@ export class SessionRows {
                 avgHz: nullable(log.avg_hz),
                 startedAt: log.started_at,
                 endedAt: log.ended_at,
+                adjusted: flag(log.adjusted) ? true : undefined,
             })),
         })
         return this.guard.domain(id, this.codec.toDomain(data))
+    }
+}
+
+/** NULL → undefined; otherwise the stored JSON (shape checked by the decoder). */
+function jsonList(value: SqlValue | undefined): unknown {
+    if (value === null || value === undefined) return undefined
+    try {
+        return JSON.parse(String(value)) as unknown
+    } catch {
+        return value
     }
 }
