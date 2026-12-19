@@ -185,7 +185,7 @@ describe('migration 0002 (adjusted set logs, painful exercises)', () => {
         })
         await expect(
             db.exec("UPDATE sessions SET painful_exercises = 'not json'")
-        ).rejects.toThrow()
+        ).rejects.toThrow(/CHECK constraint/)
         await db.close()
     })
 })
