@@ -254,12 +254,20 @@ HysteresisRepCounter (+ RepGate, VisibilityGate) → RepEvent`, with
   cluster is skewed and a quantile sits below the centre); (4) the noise-aware rest
   region above. The judge's matrix (8–15 cm boxes, σ 0.009–0.015, seeds 21–25, 6 s lead,
   17 reps on 15 and 10 slow reps on 10) is a regression test that requires no set to
-  count more reps than were made. Out of sample (seeds 31–35, boxes 8–25 cm, σ up to
-  0.015) 4 of about 750 camera-counted sets still gained one rep after the target, all
-  at σ ≥ 0.012 on boxes ≤ 10 cm; progression needs every set beyond the target, so one
-  such rep does not raise a goal. The price is honest: more sets on those cameras fall
-  back to taps or show one missed rep. Device validation (spec Phase 0) must confirm the
-  numbers on real cameras.
+  count more reps than were made. A rejected rep is not yet surfaced by the app (no cue,
+  no status), so the user is not told to add it with +1 (trial #5, P8).
+  **Open (trial #5, M8 re-trial): the camera can still count reps that were not made.**
+  Out of sample (seeds 41–53, boxes 8–25 cm, σ 0.006–0.015, seven scripts: the 6 s lead
+  above, a 3 s lead at 1.6 s a rep, no lead, 25 s of standing still, a pause mid-set, a
+  half step mid-set, slow reps; also 15 fps with 10 % dropped frames) 107 of 4 523
+  camera-counted sets counted more than were made (2.4 %), at σ 0.009–0.015 on boxes up
+  to 15 cm. The worst case is a user standing still: 31 of the idle sets counted 1–7
+  reps, the first noise excursion starting the set. A set that exactly met its target
+  is the common over-count (+1), which turns "met" into "beyond the target". Raising the
+  rest-noise margin does not separate these sets: the over-counting sets measured
+  1.4–4.6 σ, so the guard's noise estimate does not predict the excursions. This
+  violates §0's "never silently wrong" on low boxes with noisy cameras until a fix and
+  device validation (spec Phase 0) show otherwise.
 - **Enrollment.** From a reference clip: extract and normalize frames, compute every
   candidate signal, score each by periodicity (normalized autocorrelation peak in the
   plausible rep-period band) × amplitude (robust p95 − p5 relative to the signal's
