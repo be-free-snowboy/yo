@@ -7,6 +7,8 @@ export const SettingKeys = {
     aiModel: 'ai.model',
     /** The command journal of the running workout (crash-safe resume). */
     workoutJournal: 'workout.journal',
+    /** The count of the set in progress (a kill mid-set keeps its reps). */
+    setProgress: 'workout.set_progress',
     lastBackupAt: 'backup.last_exported_at',
     /**
      * The local day the current schedule started (YYYY-MM-DD): onboarding, or a comeback

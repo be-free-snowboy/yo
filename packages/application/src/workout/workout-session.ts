@@ -51,6 +51,7 @@ import {
     type JournalItem,
     type WorkoutJournal,
 } from './workout-journal'
+import { SetProgresses, type SetProgress } from './set-progress'
 import type { WorkoutChange, WorkoutView } from './workout-view'
 
 export interface StartWorkoutRequest {
@@ -281,6 +282,7 @@ export class WorkoutSessionService {
             } else if (a.manual) {
                 a.manual.count = Math.max(0, a.manual.count + delta)
                 a.manual.corrections += 1
+                this.checkpoint(a, now)
             } else {
                 return Result.err(notCounting())
             }
@@ -302,6 +304,7 @@ export class WorkoutSessionService {
             const manual = a.manual
             if (!manual) return Result.err(notCounting())
             manual.count += 1
+            this.checkpoint(a, now)
             const target = this.targetReps(a, manual.cursor)
             if (a.voice)
                 await this.deps.audio.playNow(
@@ -438,17 +441,26 @@ export class WorkoutSessionService {
             prepareMs: journal.prepareMs,
         })
         for (const command of journal.commands) replay(runner, command)
+        // The set in progress when the app was killed ends with the reps it had.
+        const restored = this.restoreProgress(
+            runner,
+            journal,
+            SetProgresses.parse(
+                await repos.settings.get(SettingKeys.setProgress)
+            ),
+            session.id
+        )
         const profile = await repos.profile.get()
         const a = this.activate({
             session,
-            journal,
+            journal: restored.journal,
             runner,
             voice: profile?.voiceEnabled ?? true,
             trialRequired: [],
             templates: await this.templatesFor(program.items),
         })
         const now = clock.now()
-        const caughtUp = runner.advance(now)
+        const caughtUp = [...restored.events, ...runner.advance(now)]
         if (a.usesCamera && runner.phase.kind !== 'finished')
             await this.deps.keepAwake.activate(KEEP_AWAKE_TAG)
         // Re-announce the phase in progress so cues, notifications and the Live
@@ -463,8 +475,40 @@ export class WorkoutSessionService {
                       { type: 'phase', phase, at: now },
                   ]
                 : []
-        await this.apply(a, caughtUp, now, false, [...caughtUp, ...current])
+        await this.apply(a, caughtUp, now, restored.events.length > 0, [
+            ...caughtUp,
+            ...current,
+        ])
         return Result.ok(this.render(a, now))
+    }
+
+    private restoreProgress(
+        runner: WorkoutRunner,
+        journal: WorkoutJournal,
+        progress: SetProgress | undefined,
+        sessionId: Session['id']
+    ): { journal: WorkoutJournal; events: RunnerEvent[] } {
+        if (!progress || progress.sessionId !== sessionId)
+            return { journal, events: [] }
+        const last = journal.commands.at(-1)?.at ?? progress.at
+        const at = Math.max(progress.at, last)
+        // Bring the runner to the moment the count last changed (timed phases such as
+        // the countdown may have ended since the last command).
+        const before = runner.advance(at)
+        const phase = runner.phase
+        if (phase.kind !== 'work' || !sameCursor(phase.cursor, progress.cursor))
+            return { journal, events: before }
+        const outcome = SetProgresses.outcome(progress)
+        const done = runner.completeSet(outcome, at)
+        if (!done.ok) return { journal, events: before }
+        return {
+            journal: WorkoutJournals.append(journal, {
+                type: 'completeSet',
+                at,
+                outcome,
+            }),
+            events: [...before, ...done.value],
+        }
     }
 
     private activate(input: {
@@ -547,6 +591,7 @@ export class WorkoutSessionService {
         const closed = session.finish(endedAt).unwrap()
         await this.deps.uow.run(async (repos) => {
             await repos.sessions.save(closed)
+            await repos.settings.delete(SettingKeys.setProgress)
             await repos.settings.delete(SettingKeys.workoutJournal)
         })
     }
@@ -589,8 +634,10 @@ export class WorkoutSessionService {
     ): Promise<void> {
         let session = a.session
         let changed = journalChanged
+        let setEnded = false
         for (const event of events) {
             if (event.type === 'setCompleted') {
+                setEnded = true
                 const set = event.set
                 const logged = session.setLogs.some(
                     (l) =>
@@ -626,14 +673,17 @@ export class WorkoutSessionService {
             }
         }
         a.session = session
-        if (changed) await this.persist(a)
+        if (changed) await this.persist(a, setEnded)
         await this.effects(a, cueEvents, now)
     }
 
-    private async persist(a: Active): Promise<void> {
+    private async persist(a: Active, setEnded = false): Promise<void> {
         const { session, journal } = a
         await this.deps.uow.run(async (repos) => {
             await repos.sessions.save(session)
+            // The set in progress was logged: its saved count is spent.
+            if (setEnded || session.isFinished)
+                await repos.settings.delete(SettingKeys.setProgress)
             if (session.isFinished)
                 await repos.settings.delete(SettingKeys.workoutJournal)
             else
@@ -757,6 +807,16 @@ export class WorkoutSessionService {
         }
         if (a.voice && cues.length > 0)
             this.background(this.deps.audio.playNow(cues))
+        if (
+            !stopped &&
+            events.some(
+                (e) =>
+                    e.type === 'rep' ||
+                    e.type === 'adjusted' ||
+                    e.type === 'tapped'
+            )
+        )
+            this.checkpoint(a, this.deps.clock.now())
         if (stopped)
             this.background(
                 this.serial(() => this.completeCameraSet(a, camera))
@@ -896,6 +956,45 @@ export class WorkoutSessionService {
         if (this.listeners.size === 0) return
         const view = this.render(a, now)
         for (const listener of this.listeners) listener({ type: 'view', view })
+    }
+
+    /** Saves the count of the set in progress (fire-and-forget; one row). */
+    private checkpoint(a: Active, now: number): void {
+        const progress = this.progressOf(a, now)
+        if (!progress) return
+        this.background(
+            this.deps.repos.settings.set(
+                SettingKeys.setProgress,
+                SetProgresses.serialize(progress)
+            )
+        )
+    }
+
+    private progressOf(a: Active, now: number): SetProgress | undefined {
+        const base = { version: 1 as const, sessionId: a.session.id, at: now }
+        if (a.camera) {
+            const counted = a.camera.tracker.result()
+            if (counted.achieved === 0) return undefined
+            return {
+                ...base,
+                cursor: a.camera.cursor,
+                achieved: counted.achieved,
+                corrections: counted.corrections,
+                countedBy: counted.countedBy,
+                ...(counted.startedAt !== undefined
+                    ? { startedAt: counted.startedAt }
+                    : {}),
+            }
+        }
+        if (a.manual && a.manual.count > 0)
+            return {
+                ...base,
+                cursor: a.manual.cursor,
+                achieved: a.manual.count,
+                corrections: a.manual.corrections,
+                countedBy: 'manual',
+            }
+        return undefined
     }
 
     private background(work: Promise<unknown>): void {

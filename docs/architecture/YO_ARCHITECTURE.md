@@ -496,7 +496,9 @@ stable codes (`app.not_onboarded`, `workout.nothing_today`, `review.stale`, …)
   started + every command with its instant) are written in one transaction. Because the
   runner is deterministic, `resumeUnfinished` after an app restart replays the journal and
   catches up to the wall clock, logging timed sets that elapsed while the app was dead
-  (invariant 6). After every change it re-plans voice cues, phase-end notifications
+  (invariant 6). The count of a camera or manual set in progress is saved as it changes
+  (`workout.set_progress`); on restart that set ends with those reps at the moment the
+  count last changed, so a kill mid-set loses nothing. After every change it re-plans voice cues, phase-end notifications
   (cancel by `PHASE_END_ID_PREFIX`) and the Live Activity; the camera runs only during
   camera work (one `CameraSetTracker` per set, one shared `InferenceRateMonitor`), and
   the screen is kept awake for camera workouts. Reps counted live in a camera set that
