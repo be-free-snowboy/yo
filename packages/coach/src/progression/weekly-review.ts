@@ -9,6 +9,8 @@ import {
     WEEKDAYS,
     Weekdays,
     emptyWeekDays,
+    type BodyArea,
+    type Equipment,
     type Exercise,
     type ExerciseId,
     type IdGenerator,
@@ -58,6 +60,14 @@ export interface ReviewInput {
      * (trial #4, I1).
      */
     readonly weeksAway?: number
+    /**
+     * The user's current sore areas and equipment from 설정 (trial #5, P6). Exercises
+     * that load a sore area or need missing equipment switch to an easier variant that
+     * fits, or leave next week (`SoreAreaRule`, `EquipmentRule`); a paused exercise that
+     * no longer fits does not come back.
+     */
+    readonly soreAreas?: readonly BodyArea[]
+    readonly equipment?: readonly Equipment[]
 }
 
 /** One line of the "무엇이 왜 바뀌었는지" comparison screen. */
@@ -120,6 +130,13 @@ const wrap = (r: Result<SetPiece, ValidationError>) =>
     r.map((piece) => ({ piece, isNew: true }))
 
 const ADDED_REASON = '새로 등록한 운동을 다음 주부터 넣어요.'
+
+/** Rules a user's own goal edit never overrides: pain and the 설정 conditions. */
+const CONDITION_RULES: ReadonlySet<string> = new Set([
+    'pain-red',
+    'sore-area',
+    'equipment',
+])
 
 const ARCHIVED_REASON = '보관한 운동이라 다음 주 계획에서 빼요.'
 
@@ -248,6 +265,8 @@ export class WeeklyReviewComposer {
                 ...(input.weeksAway !== undefined
                     ? { weeksAway: input.weeksAway }
                     : {}),
+                ...(input.soreAreas ? { soreAreas: input.soreAreas } : {}),
+                ...(input.equipment ? { equipment: input.equipment } : {}),
             })
             // The user's own goal for next week: the version in effect on its first day
             // (the latest edit wins), when the user made it for next week (trial #3, N6).
@@ -265,8 +284,8 @@ export class WeeklyReviewComposer {
 
             // A user's own edit is respected, except against pain (trial #2, M5): red
             // always wins, and with yellow an edit that adds volume falls back to the
-            // goal of this week.
-            if (userEdit && ruled.ruleId !== 'pain-red') {
+            // goal of this week. A sore area or missing equipment wins too (P6).
+            if (userEdit && !CONDITION_RULES.has(ruled.ruleId)) {
                 if (
                     metrics.light === 'yellow' &&
                     userEdit.volume() > week.goal.volume()
@@ -446,7 +465,7 @@ export class WeeklyReviewComposer {
         const forPain = diffs.some(
             (d) =>
                 d.decision.action === 'remove' &&
-                d.decision.ruleId !== 'archived'
+                d.decision.ruleId === 'pain-red'
         )
         return Result.ok(
             Object.freeze({
@@ -610,6 +629,13 @@ export class WeeklyReviewComposer {
         const out: { exercise: Exercise; days: Weekday[] }[] = []
         for (const exercise of byId.values()) {
             if (input.archived?.has(exercise.id)) continue
+            // A paused exercise that no longer fits the user's conditions stays out.
+            if (
+                (input.soreAreas &&
+                    exercise.isContraindicatedFor(input.soreAreas)) ||
+                (input.equipment && !exercise.isDoableWith(input.equipment))
+            )
+                continue
             const easier = exercise.progression.easierVariantId
             if (inPlan.has(exercise.id) || (easier && inPlan.has(easier)))
                 continue

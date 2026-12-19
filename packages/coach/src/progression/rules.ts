@@ -1,5 +1,7 @@
 import {
     Targets,
+    type BodyArea,
+    type Equipment,
     type Exercise,
     type ExerciseId,
     type SetPiece,
@@ -41,6 +43,8 @@ export interface ProgressionDecision {
     readonly reason: string
     /** Progression is stopped for this exercise (P3). */
     readonly stopped?: boolean
+    /** The sore area that took it out or made it lighter (rule `sore-area`). */
+    readonly area?: BodyArea
 }
 
 export interface RuleContext {
@@ -58,6 +62,12 @@ export interface RuleContext {
     readonly exerciseById: (id: ExerciseId) => Exercise | undefined
     /** Whole weeks since the user last trained, when known (trial #4, I1). */
     readonly weeksAway?: number
+    /**
+     * The user's current conditions from 설정 (trial #5, P6). An exercise that loads a
+     * sore area, or needs equipment the user no longer has, leaves next week.
+     */
+    readonly soreAreas?: readonly BodyArea[]
+    readonly equipment?: readonly Equipment[]
 }
 
 /** One row of the spec's weekly rule table (Chain of Responsibility). */
@@ -79,6 +89,18 @@ const decision = (
         action,
         reason,
         ...extra,
+    })
+
+/** Korean names of the body areas, for reasons and feedback. */
+export const BODY_AREA_NAMES: Readonly<Record<BodyArea, string>> =
+    Object.freeze({
+        knee: '무릎',
+        hip: '고관절',
+        lowerBack: '허리',
+        shoulder: '어깨',
+        wrist: '손목',
+        ankle: '발목',
+        neck: '목',
     })
 
 /** "3세트 모두", but "1세트" alone (trial #2, m2). */
@@ -183,6 +205,72 @@ export const DeloadReturnRule: ProgressionRule = {
             {
                 change: { sets: before.sets, target: before.target },
             }
+        )
+    },
+}
+
+/**
+ * A sore area the user marked in 설정 after onboarding (trial #5, P6): an exercise that
+ * loads it switches to its easier variant when that one spares the area, and otherwise
+ * leaves next week. Red pain comes first; this is a plan condition, not a pain signal, so
+ * progression is not "stopped" and nothing here says 통증.
+ */
+export const SoreAreaRule: ProgressionRule = {
+    id: 'sore-area',
+    decide(ctx) {
+        const sore = ctx.soreAreas ?? []
+        const area = ctx.week.exercise.loads.find((a) => sore.includes(a))
+        if (!area) return undefined
+        const name = BODY_AREA_NAMES[area]
+        const easierId = ctx.week.exercise.progression.easierVariantId
+        const easier = easierId ? ctx.exerciseById(easierId) : undefined
+        if (easier && !easier.isContraindicatedFor(sore))
+            return decision(
+                ctx,
+                this.id,
+                'switchEasier',
+                `${name}에 부담이 적은 ${josa(easier.name, '으로/로')} 바꿔서 해요.`,
+                { switchTo: easier.id, area }
+            )
+        return decision(
+            ctx,
+            this.id,
+            'remove',
+            `${name}에 부담이 커서 다음 주 계획에서 빼요.`,
+            { area }
+        )
+    },
+}
+
+/**
+ * Equipment the user no longer has (설정, trial #5, P6): the exercise switches to its
+ * easier variant when that one can be done, otherwise it leaves next week.
+ */
+export const EquipmentRule: ProgressionRule = {
+    id: 'equipment',
+    decide(ctx) {
+        if (ctx.equipment === undefined) return undefined
+        const have = ctx.equipment
+        if (ctx.week.exercise.isDoableWith(have)) return undefined
+        const easierId = ctx.week.exercise.progression.easierVariantId
+        const easier = easierId ? ctx.exerciseById(easierId) : undefined
+        if (
+            easier &&
+            easier.isDoableWith(have) &&
+            !easier.isContraindicatedFor(ctx.soreAreas ?? [])
+        )
+            return decision(
+                ctx,
+                this.id,
+                'switchEasier',
+                `지금 있는 도구로 할 수 있는 ${josa(easier.name, '으로/로')} 바꿔서 해요.`,
+                { switchTo: easier.id }
+            )
+        return decision(
+            ctx,
+            this.id,
+            'remove',
+            '필요한 도구가 없어서 다음 주 계획에서 빼요.'
         )
     },
 }
@@ -500,6 +588,8 @@ export const DefaultHoldRule: ProgressionRule = {
  */
 export const DEFAULT_RULES: readonly ProgressionRule[] = Object.freeze([
     PainRedRule,
+    SoreAreaRule,
+    EquipmentRule,
     LongBreakRule,
     NotPerformedRule,
     AdjustedWeekRule,

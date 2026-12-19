@@ -363,7 +363,7 @@ describe('WeeklyFeedbackComposer', () => {
         expect(fb.sentences[2]).toBe(
             '스텝업은 통증 때문에 다음 주에 쉬어 가요. 계속 아프면 전문가와 상담해 보세요.'
         )
-        expect(changePhrase(r.diffs[0]!)).toBe('휴식')
+        expect(changePhrase(r.diffs[0]!)).toBe('통증으로 휴식')
     })
 })
 

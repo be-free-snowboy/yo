@@ -353,7 +353,8 @@ export const ko = {
         lastBackup: (when: string) => `마지막 백업 ${when}`,
         noBackup: '아직 백업이 없어요',
         conditions: '내 운동 조건',
-        conditionsHint: '바꾸면 다음 주 계획부터 반영돼요.',
+        conditionsHint:
+            '바꾸면 다음 주 계획부터 반영돼요. 아픈 부위에 부담이 크거나 도구가 없는 운동은 가벼운 운동으로 바꾸거나 빼요.',
         days: '운동할 수 있는 요일',
         equipment: '가진 기구',
         soreAreas: '아픈 부위',

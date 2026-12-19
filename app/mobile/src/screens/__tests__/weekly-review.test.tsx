@@ -97,4 +97,46 @@ describe('주간 리뷰: 무엇이 왜 바뀌었는지 → 수락 → 백업', (
         expect(history.latest()?.source).toBe('user')
         expect(history.latest()?.sets).toBe(4)
     })
+
+    it('keeps the schedule the user took when a goal is edited afterwards (trial #5, P13)', async () => {
+        const t = createTestContainer({
+            clock: ManualClock.at('2026-12-20', '19:00'),
+        })
+        const { pieces } = await seed(
+            t.repos,
+            [{ key: 'step-up', sets: 3, reps: 12, restSec: 60 }],
+            { date: '2026-12-14', days: ['mon', 'wed', 'fri'] }
+        )
+        // One of three planned days: the review suggests fewer days.
+        await trained(t.repos, ['2026-12-16'], pieces, { rpe: 7 })
+        await renderRouter(routes, {
+            initialUrl: '/review',
+            wrapper: providersFor(t),
+        })
+        const card = await screen.findByTestId('review.schedule')
+        expect(card).toBeTruthy()
+        await fireEvent.press(screen.getByText(/이렇게 바꾸기/))
+        await waitFor(() =>
+            expect(screen.queryByTestId('review.schedule')).toBeNull()
+        )
+        const taken = await t.app.prepareReview.execute()
+        const suggested = taken.ok
+            ? taken.value.review.scheduleSuggestion?.days
+            : undefined
+        expect(suggested?.length).toBeGreaterThan(0)
+
+        await fireEvent.press(screen.getByText('고치기'))
+        const [moreSets] = screen.getAllByLabelText('증가')
+        if (!moreSets) throw new Error('no stepper')
+        await fireEvent.press(moreSets)
+        await fireEvent.press(screen.getByTestId('review.edit.ex.step-up.save'))
+        await waitFor(() => expect(screen.getByText(/→ 4세트 ×/)).toBeTruthy())
+        // The schedule card stays gone: the proposal still uses the chosen days.
+        expect(screen.queryByTestId('review.schedule')).toBeNull()
+
+        await fireEvent.press(screen.getByTestId('review.accept'))
+        await screen.findByText('다음 주 플랜을 시작했어요')
+        const next = await t.repos.plans.activeOn(t.clock.today().addDays(1))
+        expect(next?.plannedDays()).toEqual(suggested)
+    })
 })

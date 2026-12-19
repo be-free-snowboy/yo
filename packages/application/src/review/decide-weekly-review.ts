@@ -146,6 +146,12 @@ export class AcceptWeeklyReview implements UseCase<
     }
 }
 
+const SAFETY_SWITCHES: ReadonlySet<string> = new Set([
+    'pain-red',
+    'sore-area',
+    'equipment',
+])
+
 /**
  * Declines the proposed changes ("거절"): next week repeats this week's layout with the
  * goals in effect — except that an exercise the pain light removed stays out (P3), and
@@ -164,9 +170,18 @@ export class KeepCurrentGoals implements UseCase<
 
     execute(proposal: ReviewProposal): Outcome<ReviewDecision> {
         const { uow, ids } = this.deps
+        // Pain and the 설정 conditions are not progression: an exercise they removed
+        // or switched to an easier variant stays out when the user keeps the goals
+        // (P3; trial #5, P6). The easier variant itself is a rule's proposal, so it
+        // does not come in.
         const removed = new Set<ExerciseId>(
             proposal.review.diffs
-                .filter((d) => d.decision.action === 'remove')
+                .filter(
+                    (d) =>
+                        d.decision.action === 'remove' ||
+                        (d.decision.action === 'switchEasier' &&
+                            SAFETY_SWITCHES.has(d.decision.ruleId))
+                )
                 .map((d) => d.exerciseId)
         )
         const from = proposal.weekStart

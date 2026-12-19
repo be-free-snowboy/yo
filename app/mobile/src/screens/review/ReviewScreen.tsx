@@ -36,7 +36,21 @@ export function ReviewScreen() {
     const loaded = query.status === 'ready' ? query.value : undefined
     // The schedule suggestion replaces the loaded proposal locally (still unsaved).
     const [proposal, setProposal] = useState<ReviewProposal | undefined>(loaded)
-    useEffect(() => setProposal(loaded), [loaded])
+    // Once taken, the schedule survives a reload after 고치기 (trial #5, P13): the
+    // fresh proposal gets the same suggestion applied again.
+    const [scheduleTaken, setScheduleTaken] = useState(false)
+    useEffect(() => {
+        if (!loaded) return setProposal(undefined)
+        if (!scheduleTaken || !loaded.review.scheduleSuggestion)
+            return setProposal(loaded)
+        let current = true
+        void app.applyScheduleSuggestion.execute(loaded).then((applied) => {
+            if (current) setProposal(applied.ok ? applied.value : loaded)
+        })
+        return () => {
+            current = false
+        }
+    }, [loaded, app])
 
     if (query.status === 'loading') return <LoadingState />
     if (query.status === 'failed')
@@ -56,7 +70,10 @@ export function ReviewScreen() {
     return (
         <ReviewContent
             proposal={proposal}
-            onChange={setProposal}
+            onChange={(next) => {
+                setScheduleTaken(true)
+                setProposal(next)
+            }}
             reload={query.reload}
         />
     )

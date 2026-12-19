@@ -717,3 +717,65 @@ describe('LongBreakRule (trial #4, I1)', () => {
         expect(chain.decide(hurt).ruleId).toBe('pain-red')
     })
 })
+
+describe('SoreAreaRule and EquipmentRule (trial #5, P6)', () => {
+    it('a sore knee: the easier variant when it spares the knee, otherwise out', () => {
+        const march = motion('march')
+        const stepGoal = reps(step(), 'g1', 10, 2)
+        const stepUp = {
+            ...ctx({ goal: stepGoal, sets: [10, 10], variants: [march] }),
+            soreAreas: ['knee'] as const,
+        }
+        expect(chain.decide(stepUp)).toMatchObject({
+            ruleId: 'sore-area',
+            action: 'switchEasier',
+            switchTo: march.id,
+            area: 'knee',
+            reason: '무릎에 부담이 적은 제자리 걷기로 바꿔서 해요.',
+        })
+        const squat = motion('squat')
+        const squatGoal = reps(exercise('squat'), 'g2', 10, 2)
+        const decided = chain.decide({
+            ...ctx({
+                ex: squat,
+                goal: squatGoal,
+                sets: [10, 10],
+                variants: [motion('sit-to-stand')],
+            }),
+            soreAreas: ['knee'],
+        })
+        // Sit-to-stand loads the knee too, so squats leave.
+        expect(decided).toMatchObject({
+            ruleId: 'sore-area',
+            action: 'remove',
+            reason: '무릎에 부담이 커서 다음 주 계획에서 빼요.',
+        })
+        expect(decided.stopped).toBeUndefined()
+        // Red pain still comes first.
+        expect(
+            chain.decide({
+                ...ctx({ goal: stepGoal, sets: [10], light: 'red' }),
+                soreAreas: ['knee'],
+            }).ruleId
+        ).toBe('pain-red')
+    })
+
+    it('missing equipment: a doable easier variant, otherwise out', () => {
+        const goal = reps(step(), 'g', 10, 2)
+        expect(
+            chain.decide({
+                ...ctx({ goal, sets: [10, 10], variants: [motion('march')] }),
+                equipment: [],
+            })
+        ).toMatchObject({ ruleId: 'equipment', action: 'switchEasier' })
+        expect(
+            chain.decide({ ...ctx({ goal, sets: [10, 10] }), equipment: [] })
+        ).toMatchObject({ ruleId: 'equipment', action: 'remove' })
+        expect(
+            chain.decide({
+                ...ctx({ goal, sets: [10, 10] }),
+                equipment: ['stepBox'],
+            }).ruleId
+        ).not.toBe('equipment')
+    })
+})

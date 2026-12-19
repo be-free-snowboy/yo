@@ -1,3 +1,4 @@
+import { BODY_AREA_NAMES } from '../progression/rules'
 import { Targets, type ExerciseId, type GoalHistory } from '@yo/domain'
 import { WeekMetrics } from '../progression/exercise-week'
 import { GoalTrend } from '../progression/goal-trend'
@@ -149,13 +150,28 @@ export class WeeklyFeedbackComposer {
 /** A short noun phrase for the per-exercise line: "세트당 +2회", "+5초", "스쿼트로 변경". */
 export function changePhrase(diff: GoalDiff): string {
     const { before, after, decision } = diff
-    if (!after) return '휴식'
+    const area = decision.area ? BODY_AREA_NAMES[decision.area] : undefined
+    if (!after) {
+        // Why it leaves is part of the line (trial #5, P14): pain is named.
+        if (decision.ruleId === 'pain-red') return '통증으로 휴식'
+        if (decision.ruleId === 'archived') return '보관해서 빠짐'
+        if (decision.ruleId === 'sore-area' && area)
+            return `${area} 부담으로 빠짐`
+        if (decision.ruleId === 'equipment') return '도구가 없어 빠짐'
+        return '휴식'
+    }
     if (decision.action === 'resume') return '가볍게 다시 시작'
     if (decision.action === 'add') return '새로 시작'
-    if (after.exerciseId !== diff.exerciseId)
-        return decision.action === 'switchEasier'
+    if (after.exerciseId !== diff.exerciseId) {
+        if (decision.ruleId === 'pain-red')
+            return `통증 때문에 ${josa(after.name, '으로/로')} 가볍게`
+        if (decision.ruleId === 'sore-area' && area)
+            return `${area} 때문에 ${josa(after.name, '으로/로')} 변경`
+        return decision.action === 'switchEasier' &&
+            decision.ruleId !== 'equipment'
             ? `${josa(after.name, '으로/로')} 가볍게`
             : `${josa(after.name, '으로/로')} 변경`
+    }
     if (!diff.changed || !before) return '유지'
     if (decision.ruleId === 'long-break') return '가볍게 다시 시작'
     if (decision.action === 'deload') return '회복 주간'
@@ -185,12 +201,22 @@ export function changeSentence(diff: GoalDiff): string {
     const consult = '계속 아프면 전문가와 상담해 보세요.'
     switch (decision.action) {
         case 'remove':
-            return decision.ruleId === 'archived'
-                ? `${subject} 보관해서 다음 주 계획에서 빠져요.`
-                : `${subject} 통증 때문에 다음 주에 쉬어 가요. ${consult}`
+            if (decision.ruleId === 'archived')
+                return `${subject} 보관해서 다음 주 계획에서 빠져요.`
+            if (
+                decision.ruleId === 'sore-area' ||
+                decision.ruleId === 'equipment'
+            )
+                return `${subject} ${decision.reason}`
+            return `${subject} 통증 때문에 다음 주에 쉬어 가요. ${consult}`
         case 'add':
             return `새로 등록한 ${object} 다음 주부터 시작해요.`
         case 'switchEasier':
+            if (
+                decision.ruleId === 'sore-area' ||
+                decision.ruleId === 'equipment'
+            )
+                return `다음 주에는 ${subject} ${decision.reason}`
             return `${subject} 통증 때문에 다음 주에 ${josa(after?.name ?? '', '으로/로')} 가볍게 해요. ${consult}`
         case 'switchHarder':
             return `다음 주에는 ${object} ${josa(after?.name ?? '', '으로/로')} 바꿔서 해요.`

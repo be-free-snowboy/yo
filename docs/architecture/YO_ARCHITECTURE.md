@@ -425,24 +425,26 @@ Weekly, per exercise, an ordered **rule chain** (Chain of Responsibility; first 
 wins) turns last week's `ExerciseWeekRecord` into a `ProgressionDecision {action, next
 SetPiece draft, reason, ruleId}`:
 
-| Order | Rule                  | Condition                                                   | Action                                                            |
-| ----- | --------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------- |
-| 1     | `PainRedRule`         | light red (for this exercise)                               | remove / easier variant (if set up), progression stopped          |
-| 2     | `LongBreakRule`       | ≥ 3 weeks without any training (trial #4, I1)               | recovery dose (as `DeloadRule`), "오래 쉬었으니 가볍게 다시 시작" |
-| 3     | `NotPerformedRule`    | no set this week                                            | keep (a skipped week is never a cut)                              |
-| 4     | `AdjustedWeekRule`    | only lighter-dose sets (minimum session, lowered readiness) | keep                                                              |
-| 5     | `ConsistencyGateRule` | adherence < 60 % (plan level)                               | keep; the review proposes fewer days                              |
-| 6     | `DeloadReturnRule`    | current goal is a recovery week                             | restore if green, RPE < 9, completion ≥ 80 %; else keep           |
-| 7     | `DeloadRule`          | three consecutive weekly increases                          | volume to ~65 % (fewer sets if within ±5 %, else amount)          |
-| 8     | `UnderperformRule`    | completion < 80 % two trained weeks running, same goal      | −10 % (at least −1)                                               |
-| 9     | `HoldRule`            | completion 80–99 %, RPE ≥ 9, or light yellow                | keep                                                              |
-| 10    | `RepCapRule`          | all sets met at `repCap`/`timeCapSec`, RPE ≤ 8              | +1 set (aerobic: volume ≤ +10 %), else harder variant             |
-| 11    | `IncreaseRule`        | all sets met, reps +1–2 beyond target, RPE ≤ 8              | reps +1/+2; time +5–10 % (≤ +10 %, known RPE); aerobic ≤ +10 %    |
-| 12    | `DefaultHoldRule`     | otherwise                                                   | keep                                                              |
+| Order | Rule                  | Condition                                                   | Action                                                             |
+| ----- | --------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------ |
+| 1     | `PainRedRule`         | light red (for this exercise)                               | remove / easier variant (if set up), progression stopped           |
+| 2     | `SoreAreaRule`        | loads a sore area from 설정 (trial #5, P6)                  | easier variant that spares it, else remove ("무릎에 부담이 커서…") |
+| 3     | `EquipmentRule`       | needs equipment the user no longer has (P6)                 | doable easier variant, else remove                                 |
+| 4     | `LongBreakRule`       | ≥ 3 weeks without any training (trial #4, I1)               | recovery dose (as `DeloadRule`), "오래 쉬었으니 가볍게 다시 시작"  |
+| 5     | `NotPerformedRule`    | no set this week                                            | keep (a skipped week is never a cut)                               |
+| 6     | `AdjustedWeekRule`    | only lighter-dose sets (minimum session, lowered readiness) | keep                                                               |
+| 7     | `ConsistencyGateRule` | adherence < 60 % (plan level)                               | keep; the review proposes fewer days                               |
+| 8     | `DeloadReturnRule`    | current goal is a recovery week                             | restore if green, RPE < 9, completion ≥ 80 %; else keep            |
+| 9     | `DeloadRule`          | three consecutive weekly increases                          | volume to ~65 % (fewer sets if within ±5 %, else amount)           |
+| 10    | `UnderperformRule`    | completion < 80 % two trained weeks running, same goal      | −10 % (at least −1)                                                |
+| 11    | `HoldRule`            | completion 80–99 %, RPE ≥ 9, or light yellow                | keep                                                               |
+| 12    | `RepCapRule`          | all sets met at `repCap`/`timeCapSec`, RPE ≤ 8              | +1 set (aerobic: volume ≤ +10 %), else harder variant              |
+| 13    | `IncreaseRule`        | all sets met, reps +1–2 beyond target, RPE ≤ 8              | reps +1/+2; time +5–10 % (≤ +10 %, known RPE); aerobic ≤ +10 %     |
+| 14    | `DefaultHoldRule`     | otherwise                                                   | keep                                                               |
 
 **Completion** measures the goal, not the schedule: Σ min(achieved/goal, 1) over the best
 `goal.sets × trainedDays` full-dose sets, divided by that number. Days not trained are a
-consistency matter (rule 5 and the schedule suggestion). "Increase" and "recovery week"
+consistency matter (rule 7 and the schedule suggestion). "Increase" and "recovery week"
 are derived from the goal versions themselves (`GoalTrend`; a return from a recovery
 week is not an increase). New versions are made only through `GoalHistory.revise`, which
 stamps the history's next revision. A user's own edit for next week is kept, except that
@@ -453,7 +455,10 @@ standing long enough for the average to stay within the cap (5 s: +1 s every 2 w
 trial #3, N8). After three or more weeks without any training (`ReviewInput.weeksAway`,
 computed by the application from the last trained day, the schedule start and the
 reviewed week's first day), the week back starts at the recovery dose and builds up
-again through the ordinary rules (trial #4, I1). The composer never throws.
+again through the ordinary rules (trial #4, I1). Sore areas and equipment changed in
+설정 reach the next review through rules 2–3; a user's own edit never overrides them or
+pain, "이번 주 목표 유지" keeps their removals and switches out, and a pain-paused exercise
+that no longer fits does not come back (trial #5, P6). The composer never throws.
 
 All thresholds live in one `ProgressionPolicy` value (settings-editable). Trends use a
 **Theil–Sen** estimator over the last 6 weekly volumes; `PlateauDetector` flags the

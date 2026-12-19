@@ -222,6 +222,8 @@ export class PrepareWeeklyReview implements UseCase<
                 ...(layoutDays ? { layoutDays } : {}),
                 ...(added.length > 0 ? { added } : {}),
                 weeksAway,
+                soreAreas: profile.soreAreas,
+                equipment: profile.equipment,
             },
             ids
         )
