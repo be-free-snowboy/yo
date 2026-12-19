@@ -333,14 +333,13 @@ export class WeeklyReviewComposer {
         const resumed = this.resumePaused(
             input,
             weeks,
-            previousWeeks,
             historyOf,
             byId,
             nextWeekStart,
             ids
         )
         if (!resumed.ok) return Result.err(resumed.error)
-        for (const r of resumed.value) {
+        for (const r of resumed.value.resumed) {
             remember(r.piece)
             diffs.push(r.diff)
         }
@@ -349,7 +348,7 @@ export class WeeklyReviewComposer {
             plan,
             nextWeekStart,
             replacement,
-            resumed.value,
+            resumed.value.resumed,
             ids
         )
         if (!proposed.ok) return Result.err(proposed.error)
@@ -384,13 +383,19 @@ export class WeeklyReviewComposer {
                     ? {
                           restart: {
                               reason: '통증 때문에 이번 계획의 운동을 모두 쉬어요. 아프지 않은 가벼운 운동으로 다시 짤게요.',
-                              excluded: Object.freeze(
-                                  diffs
-                                      .filter(
-                                          (d) => d.decision.action === 'remove'
-                                      )
-                                      .map((d) => d.exerciseId)
-                              ),
+                              // Removed now, and still paused from earlier red
+                              // weeks: the restart week must leave both out (N2).
+                              excluded: Object.freeze([
+                                  ...new Set([
+                                      ...diffs
+                                          .filter(
+                                              (d) =>
+                                                  d.decision.action === 'remove'
+                                          )
+                                          .map((d) => d.exerciseId),
+                                      ...resumed.value.stillPaused,
+                                  ]),
+                              ]),
                           },
                       }
                     : {}),
@@ -420,39 +425,45 @@ export class WeeklyReviewComposer {
     }
 
     /**
-     * Exercises dropped for pain last week come back, gently, when nothing hurt this week
-     * (trial #2, M8): at the recovery level, on their former days.
+     * Exercises paused by the pain light come back, gently, after a week without a red
+     * light (trial #2, M8): at the recovery level, on the days they were trained.
+     *
+     * "Paused" is derived from the sessions, not from last week's plan alone: an
+     * exercise whose most recent session was red and that is not planned now (nor its
+     * easier variant) stays paused until a pain-free week, however many weeks that takes.
+     * A red on another exercise only postpones the return (trial #3, N2).
      */
     private resumePaused(
         input: ReviewInput,
         weeks: readonly ExerciseWeek[],
-        previousWeeks: readonly ExerciseWeek[],
         historyOf: (id: ExerciseId) => GoalHistory,
         byId: Map<ExerciseId, Exercise>,
         validFrom: LocalDate,
         ids: IdGenerator
     ): Result<
-        { piece: SetPiece; diff: GoalDiff; days: Weekday[] }[],
+        {
+            resumed: { piece: SetPiece; diff: GoalDiff; days: Weekday[] }[]
+            stillPaused: ExerciseId[]
+        },
         ValidationError
     > {
-        const prev = input.previousPlan
-        if (!prev) return Result.ok([])
         const inPlan = new Set(weeks.map((w) => w.exercise.id))
+        const paused = this.pausedExercises(input, inPlan, byId)
         const redThisWeek = weeks.some((w) => w.light === 'red')
+        if (redThisWeek)
+            return Result.ok({
+                resumed: [],
+                stillPaused: paused.map((p) => p.exercise.id),
+            })
         const out: { piece: SetPiece; diff: GoalDiff; days: Weekday[] }[] = []
-        if (redThisWeek) return Result.ok(out)
-        for (const pw of previousWeeks) {
-            const easier = pw.exercise.progression.easierVariantId
-            if (
-                pw.light !== 'red' ||
-                inPlan.has(pw.exercise.id) ||
-                (easier && inPlan.has(easier))
-            )
-                continue
-            const exercise = byId.get(pw.exercise.id)
-            if (!exercise) continue
+        const stillPaused: ExerciseId[] = []
+        for (const { exercise, days } of paused) {
             const history = historyOf(exercise.id)
-            const base = history.currentAt(validFrom) ?? pw.goal
+            const base = history.currentAt(validFrom) ?? history.latest()
+            if (!base) {
+                stillPaused.push(exercise.id)
+                continue
+            }
             const amount = Math.max(
                 1,
                 Math.round(base.amount * this.policy.deloadKeep)
@@ -484,9 +495,6 @@ export class WeeklyReviewComposer {
                       exercise
                   )
             if (!piece.ok) return Result.err(piece.error)
-            const days = prev
-                .plannedDays()
-                .filter((d) => prev.setPiecesOn(d).includes(pw.goal.id))
             out.push({
                 piece: piece.value,
                 days,
@@ -504,7 +512,58 @@ export class WeeklyReviewComposer {
                 },
             })
         }
-        return Result.ok(out)
+        return Result.ok({ resumed: out, stillPaused })
+    }
+
+    /**
+     * Exercises not planned now (nor their easier variant) whose most recent session was
+     * red for them, with the weekdays they were trained in that last week.
+     */
+    private pausedExercises(
+        input: ReviewInput,
+        inPlan: ReadonlySet<ExerciseId>,
+        byId: Map<ExerciseId, Exercise>
+    ): { exercise: Exercise; days: Weekday[] }[] {
+        const sessions = input.sessions.toSorted(
+            (a, b) => a.date.compare(b.date) || a.startedAt - b.startedAt
+        )
+        const out: { exercise: Exercise; days: Weekday[] }[] = []
+        for (const exercise of byId.values()) {
+            const easier = exercise.progression.easierVariantId
+            if (inPlan.has(exercise.id) || (easier && inPlan.has(easier)))
+                continue
+            const withIt = sessions.filter((s) =>
+                s.setLogs.some((l) => l.exerciseId === exercise.id)
+            )
+            const last = withIt.at(-1)
+            if (!last || last.lightFor(exercise.id) !== 'red') continue
+            const from = last.date.addDays(-6)
+            const fromPlan = input.previousPlan
+                ? input.previousPlan
+                      .plannedDays()
+                      .filter((d) =>
+                          input
+                              .previousPlan!.setPiecesOn(d)
+                              .some(
+                                  (id) =>
+                                      versionsOf(
+                                          input.histories,
+                                          exercise.id
+                                      )?.some((v) => v.id === id) ?? false
+                              )
+                      )
+                : []
+            const trained = Weekdays.normalize(
+                withIt
+                    .filter((s) => !s.date.isBefore(from))
+                    .map((s) => s.date.weekday())
+            )
+            out.push({
+                exercise,
+                days: fromPlan.length > 0 ? fromPlan : trained,
+            })
+        }
+        return out
     }
 
     private indexPieces(
@@ -731,4 +790,11 @@ export class WeeklyReviewComposer {
             reason: `주 ${adherence.plannedDays}일 대신 ${toDays}일로 줄일까요?`,
         }
     }
+}
+
+function versionsOf(
+    histories: ReadonlyMap<ExerciseId, GoalHistory>,
+    id: ExerciseId
+): readonly SetPiece[] | undefined {
+    return histories.get(id)?.all()
 }
