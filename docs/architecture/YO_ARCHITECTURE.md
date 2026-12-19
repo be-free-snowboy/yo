@@ -498,11 +498,11 @@ stable codes (`app.not_onboarded`, `workout.nothing_today`, `review.stale`, …)
   catches up to the wall clock, logging timed sets that elapsed while the app was dead
   (invariant 6). The count of a camera or manual set in progress is saved as it changes
   (`workout.set_progress`); on restart that set ends with those reps at the moment the
-  count last changed, so a kill mid-set loses nothing. After every change it re-plans voice cues, phase-end notifications
+  count last changed, so a kill mid-set loses nothing. After every change it re-plans
+  voice cues, phase-end notifications
   (cancel by `PHASE_END_ID_PREFIX`) and the Live Activity; the camera runs only during
   camera work (one `CameraSetTracker` per set, one shared `InferenceRateMonitor`), and
-  the screen is kept awake for camera workouts. Reps counted live in a camera set that
-  was interrupted by process death are not journaled; the set restarts.
+  the screen is kept awake for camera workouts.
 - **Pain.** The summary and the next-morning answer classify with `PainTrafficLight`
   (baseline = median readiness pain of the last 28 days); when not green the use case
   asks which exercises hurt (`Session.withPainfulExercises`).
