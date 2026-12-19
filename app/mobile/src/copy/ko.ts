@@ -187,6 +187,8 @@ export const ko = {
         goal: '첫 목표 (타이머)',
         create: '등록',
         motionLater: '동작은 등록 후 카메라로 녹화할 수 있어요.',
+        nextWeek:
+            '새 운동은 다음 주 계획부터 들어가요. 주간 리뷰에서 요일과 목표를 확인할 수 있어요.',
     },
     muscles: {
         quads: '허벅지 앞',
