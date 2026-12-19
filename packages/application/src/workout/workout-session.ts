@@ -354,6 +354,8 @@ export class WorkoutSessionService {
             const now = this.deps.clock.now()
             if (a.voice !== on) {
                 a.voice = on
+                a.journal = { ...a.journal, voice: on }
+                if (!a.session.isFinished) await this.persist(a)
                 await this.deps.audio.cancelScheduled()
                 if (on && !a.session.isFinished) {
                     const phase = a.runner.phase
@@ -386,6 +388,8 @@ export class WorkoutSessionService {
             const now = this.deps.clock.now()
             if (!a.handCounting && !a.session.isFinished) {
                 a.handCounting = true
+                a.journal = { ...a.journal, handCounting: true }
+                await this.persist(a)
                 await this.syncCounting(a)
                 this.checkpoint(a, now)
                 this.notify(a, now)
@@ -521,10 +525,11 @@ export class WorkoutSessionService {
             session,
             journal: restored.journal,
             runner,
-            voice: profile?.voiceEnabled ?? true,
+            voice: journal.voice ?? profile?.voiceEnabled ?? true,
             trialRequired: [],
             templates: await this.templatesFor(program.items),
         })
+        a.handCounting = journal.handCounting ?? false
         const now = clock.now()
         const caughtUp = [...restored.events, ...runner.advance(now)]
         if (a.usesCamera && runner.phase.kind !== 'finished')

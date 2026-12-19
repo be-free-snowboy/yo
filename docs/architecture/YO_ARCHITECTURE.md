@@ -730,7 +730,8 @@ stable codes (`app.not_onboarded`, `workout.nothing_today`, `review.stale`, …)
   `REJECTION_NOTICE_MS` (cleared by +1), and one out of frame plays "화면 안으로 들어와
   주세요". `setVoice(on)` cancels the scheduled cues or re-plans the current phase's;
   `countByHand()` turns this workout's camera sets into tap counting, keeping the count
-  of the set in progress. The 10 Hz gate is judged only while the camera runs (not in
+  of the set in progress. Both choices are kept in the journal, so a workout resumed after a kill
+  stays quiet or tap-counted (final trial, F5). The 10 Hz gate is judged only while the camera runs (not in
   a pause) and restarts its window whenever inference restarts. After every change it
   re-plans voice cues, phase-end notifications
   (cancel by `PHASE_END_ID_PREFIX`) and the Live Activity; the camera runs only during
