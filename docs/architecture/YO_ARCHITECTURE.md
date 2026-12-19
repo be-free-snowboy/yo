@@ -224,7 +224,10 @@ HysteresisRepCounter (+ RepGate, VisibilityGate) → RepEvent`, with
   were missing for more than 500 ms of it (`outOfFrame`, triggering the
   "화면 안으로 들어와 주세요" prompt).
 - **10 Hz gate (`InferenceRateMonitor`).** Measures inferences in a sliding 2 s window.
-  Below 10 Hz for 3 s → `degrade` (lower input resolution, hide skeleton). Still below
+  Below 10 Hz for 3 s → `degrade` (the run screen says "속도 부족"; the spec's lower
+  input resolution and hidden skeleton are not built: the camera keeps a fixed VGA
+  input and the app draws no skeleton overlay, see `packages/pose-native/README.md`
+  and the final trial's open items). Still below
   for another 3 s → `fallback` (voice notice, tap counting; logs record
   `countedBy: 'manual'`). Recovery requires 3 s above 12 Hz (hysteresis).
 - **Set activity (automatic start/stop).** `SetActivityDetector`: the ready pose
@@ -595,16 +598,16 @@ All of time, randomness, sleeping, hashing, HTTP and secrets enter through ports
   modals. Route files only re-export screens from `src/screens`.
 - **Layout of `app/mobile/src`.**
 
-    | Folder         | Contents                                                                                                                                                                                                                          |
-    | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-    | `composition`  | `createMobileContainer` (the composition root), `YoProvider` (context: use cases, device services, theme, haptics), `AppBootstrap` (builds once, shows a retryable start-up error), `StartupEffects` (reminders, workout resume). |
-    | `adapters`     | Every device port, one folder each (below). The only code that imports a native module (checked).                                                                                                                                 |
-    | `screens`      | One folder per feature; screens call use cases through `useYo()` and render `@yo/ui`.                                                                                                                                             |
-    | `presentation` | Pure mappers from use-case results to UI props (`toTodayModel`, `toWorkoutModel`, `toReviewModel` …) and formatters — no rules, only wording.                                                                                     |
-    | `hooks`        | `useQuery` (reads; newest load wins), `useAction` (commits: pending, error, success/error haptic), `useWorkout` (subscribes to the session, ticks, foreground catch-up), `useFocusReload`.                                        |
-    | `copy`         | All Korean copy (`ko.ts`, spec wording) and `errorMessage(code)` for every stable error code.                                                                                                                                     |
-    | `navigation`   | Route table and the native-stack options.                                                                                                                                                                                         |
-    | `testing`      | `createTestContainer` (the composition over `createTestApplication`) for screen tests.                                                                                                                                            |
+    | Folder         | Contents                                                                                                                                                                                                                                                                          |
+    | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+    | `composition`  | `createMobileContainer` (the composition root), `YoProvider` (context: use cases, device services, theme, haptics), `AppBootstrap` (builds once, shows a retryable start-up error), `StartupEffects` (reminders on launch and on every return to the foreground, workout resume). |
+    | `adapters`     | Every device port, one folder each (below). The only code that imports a native module (checked).                                                                                                                                                                                 |
+    | `screens`      | One folder per feature; screens call use cases through `useYo()` and render `@yo/ui`.                                                                                                                                                                                             |
+    | `presentation` | Pure mappers from use-case results to UI props (`toTodayModel`, `toWorkoutModel`, `toReviewModel` …) and formatters — no rules, only wording.                                                                                                                                     |
+    | `hooks`        | `useQuery` (reads; newest load wins), `useAction` (commits: pending, error, success/error haptic), `useWorkout` (subscribes to the session, ticks, foreground catch-up), `useFocusReload`.                                                                                        |
+    | `copy`         | All Korean copy (`ko.ts`, spec wording) and `errorMessage(code)` for every stable error code.                                                                                                                                                                                     |
+    | `navigation`   | Route table and the native-stack options.                                                                                                                                                                                                                                         |
+    | `testing`      | `createTestContainer` (the composition over `createTestApplication`) for screen tests.                                                                                                                                                                                            |
 
 - **Composition root.** `src/composition/create-mobile-container.ts` opens and migrates
   the database, builds every adapter and calls `createYoApplication` exactly once; the
