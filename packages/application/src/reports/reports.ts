@@ -35,7 +35,8 @@ import type { Repositories } from '../ports/repositories'
 import { AppErrors } from '../shared/errors'
 import type { Outcome, UseCase } from '../shared/use-case'
 import { ReviewContextLoader } from '../review/review-context'
-import { RetiredExercises } from '../shared/retired-exercises'
+import { PainPauses } from '../shared/pain-pauses'
+import { RetiredExercises, eitherOf } from '../shared/retired-exercises'
 
 type Reads = Pick<
     Repositories,
@@ -127,11 +128,14 @@ export class GetWeekReport implements UseCase<
         const exercises = await exercisesTouching(repos, sessions)
         const { goals, histories } = await goalIndex(repos, exercises)
         const active = new Set((await repos.exercises.list()).map((e) => e.id))
+        const covering = plan?.weekStart.equals(weekStart) ? plan : undefined
         const ring = new RingCalculator(
             (id) => goals.get(id),
-            await RetiredExercises.predicate(repos.settings, active)
+            eitherOf(
+                await RetiredExercises.predicate(repos.settings, active),
+                PainPauses.predicate(covering ? [covering] : [], sessions)
+            )
         )
-        const covering = plan?.weekStart.equals(weekStart) ? plan : undefined
         const byId = new Map(exercises.map((e) => [e.id, e]))
         const days = Array.from({ length: 7 }, (_, i) =>
             ring.day(weekStart.addDays(i), covering, sessions)
@@ -206,7 +210,10 @@ export class GetMonthCalendar implements UseCase<
         return Result.ok(
             new MonthCalendarBuilder(
                 (id) => goals.get(id),
-                await RetiredExercises.predicate(repos.settings, active)
+                eitherOf(
+                    await RetiredExercises.predicate(repos.settings, active),
+                    PainPauses.predicate(plans, sessions)
+                )
             ).build(
                 day,
                 profile.weekStartsOn,

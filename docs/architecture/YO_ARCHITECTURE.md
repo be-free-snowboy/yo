@@ -480,6 +480,12 @@ used in the MVP (insufficient single-user data; see spec).
   count only where the user still logged them, so archiving mid-week never reads as
   missed sets; weeks before the archive day keep their score. Reports, today and the
   calendar all build the predicate through `RetiredExercises.predicate`.
+- **Pain pauses (P3, found by the e2e journeys).** An exercise held back for the rest of
+  a plan week after a red light (`painPaused` on 오늘) is left out of the rings the same
+  way from the day it is paused (`PainPauses.predicate`, combined with the archive
+  predicate): the 오늘 screen never scores a day against an exercise it did not offer,
+  and a pause the coach made never reads as a missed set. `SessionProgramComposer` and
+  the rings share `PainPauses.on`.
 - **Calendar.** Month grid of day rings; week rows with week rings and the number of
   changed goals.
 - **Records.** Most reps in a set, longest hold, largest weekly volume.

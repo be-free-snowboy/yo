@@ -2,7 +2,7 @@ import { LocalDate, type ExerciseId } from '@yo/domain'
 import type { SettingsStore } from '../ports/repositories'
 import { SettingKeys } from './setting-keys'
 
-/** Answers "had the user archived this exercise by that day?" for the rings. */
+/** Answers "was this exercise out of the plan that day?" for the rings. */
 export type RetiredOn = (exerciseId: ExerciseId, date: LocalDate) => boolean
 
 /**
@@ -63,4 +63,9 @@ export const RetiredExercises = {
             return on === undefined || !date.isBefore(on)
         }
     },
+}
+
+/** Left out of the rings when any of the lookups says so (archived, paused for pain). */
+export function eitherOf(...lookups: readonly RetiredOn[]): RetiredOn {
+    return (id, date) => lookups.some((retired) => retired(id, date))
 }

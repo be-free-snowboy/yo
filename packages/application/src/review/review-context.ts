@@ -17,7 +17,8 @@ import type {
     WeekPlan,
 } from '@yo/domain'
 import type { Repositories } from '../ports/repositories'
-import { RetiredExercises } from '../shared/retired-exercises'
+import { PainPauses } from '../shared/pain-pauses'
+import { RetiredExercises, eitherOf } from '../shared/retired-exercises'
 
 /** Weeks of history read for trends and plateau detection. */
 const TREND_WEEKS = DEFAULT_PROGRESSION_POLICY.trendWeeks
@@ -82,7 +83,10 @@ export class ReviewContextLoader {
             for (const v of history.all()) goals.set(v.id, v)
         const rings = new RingCalculator(
             (id) => goals.get(id),
-            await RetiredExercises.predicate(repos.settings, active)
+            eitherOf(
+                await RetiredExercises.predicate(repos.settings, active),
+                PainPauses.predicate([plan], sessions)
+            )
         ).week(plan, sessions)
         return {
             input: {
