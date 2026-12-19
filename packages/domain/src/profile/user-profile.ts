@@ -47,7 +47,7 @@ export class UserProfile implements UserProfileProps {
         availableDays: readonly string[]
         equipment?: readonly string[]
         soreAreas?: readonly string[]
-        weekStartsOn?: Weekday
+        weekStartsOn?: string
         locale?: string
         timeZone: string
         voiceEnabled?: boolean
@@ -97,6 +97,8 @@ export class UserProfile implements UserProfileProps {
                 )
             )
         }
+        const weekStartsOn = Weekdays.parse(input.weekStartsOn ?? 'mon')
+        if (!weekStartsOn.ok) return Result.err(weekStartsOn.error)
         if (
             input.goal === 'rehab' &&
             input.medicalNoticeAcceptedAt === undefined
@@ -116,7 +118,7 @@ export class UserProfile implements UserProfileProps {
                     ...new Set(equipment),
                 ] as Equipment[]),
                 soreAreas: Object.freeze([...new Set(sore)] as BodyArea[]),
-                weekStartsOn: input.weekStartsOn ?? 'mon',
+                weekStartsOn: weekStartsOn.value,
                 locale: input.locale ?? 'ko-KR',
                 timeZone: input.timeZone,
                 voiceEnabled: input.voiceEnabled ?? true,

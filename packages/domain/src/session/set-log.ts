@@ -29,6 +29,20 @@ export interface SetLog {
 
 export const SetLogs = {
     create(input: SetLog): Result<SetLog, ValidationError> {
+        if (!['camera', 'timer', 'manual'].includes(input.countedBy))
+            return Result.err(
+                new ValidationError(
+                    'set_log.counted_by',
+                    `Unknown countedBy "${input.countedBy}"`
+                )
+            )
+        if (input.targetType !== 'reps' && input.targetType !== 'time')
+            return Result.err(
+                new ValidationError(
+                    'set_log.target_type',
+                    `Unknown targetType "${input.targetType}"`
+                )
+            )
         const fail = (code: string, message: string) =>
             Result.err<ValidationError, SetLog>(
                 new ValidationError(`set_log.${code}`, message)
@@ -56,8 +70,11 @@ export const SetLogs = {
             )
         if (!(input.endedAt >= input.startedAt))
             return fail('time', 'endedAt must not precede startedAt')
-        if (input.avgHz !== undefined && !(input.avgHz >= 0))
-            return fail('avg_hz', 'avgHz must be non-negative')
+        if (
+            input.avgHz !== undefined &&
+            !(Number.isFinite(input.avgHz) && input.avgHz >= 0)
+        )
+            return fail('avg_hz', 'avgHz must be finite and non-negative')
         if (input.range !== undefined && !Number.isFinite(input.range))
             return fail('range', 'range must be finite')
         return Result.ok(Object.freeze({ ...input }))

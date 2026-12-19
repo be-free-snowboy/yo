@@ -25,6 +25,8 @@ export const SET_PIECE_DATA = D.object({
     validFrom: D.string(),
     source: D.oneOf(GOAL_SOURCES),
     reason: D.string().optional(),
+    revision: D.integer(),
+    supersedes: D.string().optional(),
 })
 
 /** Plain, JSON-safe form of one goal version. */
@@ -32,7 +34,7 @@ export type SetPieceData = Infer<typeof SET_PIECE_DATA>
 
 /**
  * `SetPiece` ⇄ `SetPieceData`; rehydration goes through `SetPiece.restore`, which
- * needs the owning exercise to re-check the repetition rule (Yo invariant 3).
+ * records historical versions as they were (invariant 4) and checks ownership.
  */
 export class SetPieceCodec {
     toData(piece: SetPiece): SetPieceData {
@@ -48,6 +50,8 @@ export class SetPieceCodec {
             validFrom: piece.validFrom.toString(),
             source: piece.source,
             ...present('reason', piece.reason),
+            revision: piece.revision,
+            ...present('supersedes', piece.supersedes),
         }
     }
 
@@ -61,6 +65,12 @@ export class SetPieceCodec {
         if (!exerciseId.ok) return Result.err(exerciseId.error)
         const validFrom = LocalDate.parse(data.validFrom)
         if (!validFrom.ok) return Result.err(validFrom.error)
+        const supersedes =
+            data.supersedes === undefined
+                ? undefined
+                : parseId<'SetPiece'>(data.supersedes)
+        if (supersedes !== undefined && !supersedes.ok)
+            return Result.err(supersedes.error)
         return SetPiece.restore(
             {
                 id: id.value,
@@ -71,6 +81,8 @@ export class SetPieceCodec {
                 validFrom: validFrom.value,
                 source: data.source,
                 ...present('reason', data.reason),
+                revision: data.revision,
+                ...present('supersedes', supersedes?.value),
             },
             exercise
         )

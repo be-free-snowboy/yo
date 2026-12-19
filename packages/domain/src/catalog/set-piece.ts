@@ -20,6 +20,10 @@ export type GoalSource = 'user' | 'rule' | 'ai'
 export interface SetPieceProps {
     readonly id: SetPieceId
     readonly exerciseId: ExerciseId
+    /** 1 for an exercise's first goal, +1 per revision; orders same-day versions. */
+    readonly revision: number
+    /** The version this one replaces (absent for the first goal). */
+    readonly supersedes?: SetPieceId
     readonly sets: number
     readonly target: Target
     readonly restSec: number
@@ -76,6 +80,8 @@ export const Targets = {
 export class SetPiece implements SetPieceProps {
     declare readonly id: SetPieceId
     declare readonly exerciseId: ExerciseId
+    declare readonly revision: number
+    declare readonly supersedes?: SetPieceId
     declare readonly sets: number
     declare readonly target: Target
     declare readonly restSec: number
@@ -99,6 +105,7 @@ export class SetPiece implements SetPieceProps {
             exerciseId: exercise.id,
             target: { type: 'time', seconds },
             ...shape,
+            revision: 1,
         })
     }
 
@@ -113,10 +120,16 @@ export class SetPiece implements SetPieceProps {
             exerciseId: exercise.id,
             target: { type: 'reps', reps },
             ...shape,
+            revision: 1,
         })
     }
 
-    /** Rehydrates a stored goal; re-checks the reps rule against the current exercise. */
+    /**
+     * Rehydrates a stored goal version exactly as it was recorded. Invariant 3 is a rule
+     * about *creating* goals: a historical reps version stays readable even if the
+     * exercise later lost its motion template (history is never rewritten —
+     * invariant 4). Use `isCompatibleWith` before scheduling a goal.
+     */
     static restore(
         props: SetPieceProps,
         exercise: Exercise
@@ -129,10 +142,15 @@ export class SetPiece implements SetPieceProps {
                 )
             )
         }
-        if (props.target.type === 'reps' && !exercise.isMotionCapable()) {
-            return Result.err(repsNeedTemplate())
-        }
         return SetPiece.build(props)
+    }
+
+    /** Whether this goal can be trained with the exercise as it is now (invariant 3). */
+    isCompatibleWith(exercise: Exercise): boolean {
+        return (
+            exercise.id === this.exerciseId &&
+            (this.target.type === 'time' || exercise.isMotionCapable())
+        )
     }
 
     get amount(): number {
@@ -165,9 +183,19 @@ export class SetPiece implements SetPieceProps {
         const target = changes.target ?? this.target
         if (target.type === 'reps' && !exercise.isMotionCapable())
             return Result.err(repsNeedTemplate())
+        if (nextId === this.id) {
+            return Result.err(
+                new ValidationError(
+                    'set_piece.same_id',
+                    'A revision needs a new id'
+                )
+            )
+        }
         return SetPiece.build({
             id: nextId,
             exerciseId: this.exerciseId,
+            revision: this.revision + 1,
+            supersedes: this.id,
             sets: changes.sets ?? this.sets,
             target,
             restSec: changes.restSec ?? this.restSec,
@@ -196,6 +224,10 @@ export class SetPiece implements SetPieceProps {
         return {
             id: this.id,
             exerciseId: this.exerciseId,
+            revision: this.revision,
+            ...(this.supersedes !== undefined
+                ? { supersedes: this.supersedes }
+                : {}),
             sets: this.sets,
             target: this.target,
             restSec: this.restSec,
@@ -209,6 +241,35 @@ export class SetPiece implements SetPieceProps {
         props: SetPieceProps
     ): Result<SetPiece, ValidationError> {
         const L = SET_PIECE_LIMITS
+        if (!Number.isInteger(props.revision) || props.revision < 1) {
+            return Result.err(
+                new ValidationError(
+                    'set_piece.revision',
+                    'revision must be a positive integer'
+                )
+            )
+        }
+        if ((props.revision === 1) !== (props.supersedes === undefined)) {
+            return Result.err(
+                new ValidationError(
+                    'set_piece.supersedes',
+                    'Only a first version (revision 1) may lack supersedes'
+                )
+            )
+        }
+        if (props.target.type !== 'reps' && props.target.type !== 'time') {
+            return Result.err(
+                new ValidationError('set_piece.target', 'Unknown target type')
+            )
+        }
+        if (!['user', 'rule', 'ai'].includes(props.source)) {
+            return Result.err(
+                new ValidationError(
+                    'set_piece.source',
+                    `Unknown goal source "${props.source}"`
+                )
+            )
+        }
         if (!inRange(props.sets, L.sets)) {
             return Result.err(
                 new ValidationError(

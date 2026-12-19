@@ -258,12 +258,9 @@ describe('backup validation', () => {
             ['$.data.setPieces[5]', 'backup.duplicate'],
             ['$.data.weekPlans[3].status', 'backup.duplicate'],
             ['$.data.weekPlans[4]', 'backup.duplicate'],
-            ['$.data.sessions[0].planId', 'backup.missing_reference'],
-            [
-                '$.data.sessions[0].setLogs[2].exerciseId',
-                'backup.missing_reference',
-            ],
-            ['$.data.sessions[0].setLogs[3]', 'backup.duplicate'],
+            // A set recorded twice is now rejected by the domain (Session.restore), which
+            // reports the session as a whole before reference checks run.
+            ['$.data.sessions[0]', 'session.duplicate_set'],
             ['$.data.sessions[2]', 'backup.duplicate'],
         ])
     })

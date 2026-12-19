@@ -432,12 +432,14 @@ describe('SessionRepository', () => {
         await seedForSessions()
         const sid = sessionId('ses.x')
         const log = setLog(sid, exerciseId('ex.step-up'), pieceId('sp.s'), 0)
-        // Session.restore does not re-check duplicates; the table does.
+        // The domain rejects a set recorded twice before it can reach the table.
         const duplicated = (await import('@yo/domain')).Session.restore({
             ...bareSession('ses.x').toProps(),
             setLogs: [log, log],
-        }).unwrap()
-        await expect(repos.sessions.save(duplicated)).rejects.toThrow(/UNIQUE/)
+        })
+        expect(!duplicated.ok && duplicated.error.code).toBe(
+            'session.duplicate_set'
+        )
         expect(await repos.sessions.get(sid)).toBeUndefined()
 
         const ghost = bareSession('ses.y')

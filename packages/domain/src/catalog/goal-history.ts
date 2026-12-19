@@ -41,6 +41,13 @@ export class GoalHistory {
         return this.versions.at(-1)
     }
 
+    /** The revision number the next version must carry. */
+    nextRevision(): number {
+        return (
+            this.versions.reduce((max, v) => Math.max(max, v.revision), 0) + 1
+        )
+    }
+
     append(next: SetPiece): GoalHistory {
         return new GoalHistory(this.exerciseId, [...this.versions, next])
     }

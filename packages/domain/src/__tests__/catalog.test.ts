@@ -139,6 +139,10 @@ describe('MotionTemplate', () => {
     it('creates valid templates and counts frames', () => {
         const t = template().unwrap()
         expect(t.frameCount).toBe(2)
+        const source = new Float32Array(99).fill(1)
+        const copy = template({ frames: source }).unwrap()
+        source[0] = 42
+        expect(copy.frames[0]).toBe(1)
         expect(t.signal.joints).toEqual([23])
         const next = t
             .nextVersion({
@@ -163,6 +167,7 @@ describe('MotionTemplate', () => {
             [{ repMs: { min: 100, max: 50 } }, 'template.rep_ms'],
             [{ refRange: 0 }, 'template.ref_range'],
             [{ restSide: 'middle' as never }, 'template.rest_side'],
+            [{ view: 'top' as never }, 'template.view'],
             [
                 { signal: { kind: 'angle', joints: [1, 2], side: 'L' } },
                 'signal.joints',
@@ -199,6 +204,10 @@ describe('pose helpers', () => {
         expect(mirrorLandmark(Landmark.RIGHT_KNEE)).toBe(Landmark.LEFT_KNEE)
         expect(mirrorLandmark(Landmark.NOSE)).toBe(Landmark.NOSE)
         expect(isLandmarkIndex(33)).toBe(false)
+        expect(
+            SignalSpecs.parse({ kind: 'constructor', joints: [1], side: 'L' })
+                .ok
+        ).toBe(false)
         const a = SignalSpecs.parse({
             kind: 'angle',
             joints: [23, 25, 27],
@@ -327,15 +336,51 @@ describe('SetPiece', () => {
         expect(!r.ok && r.error.code).toBe('set_piece.reps_need_template')
     })
 
-    it('restores from storage against the current exercise', () => {
+    it('restores historical versions as recorded, even after the template is gone (M6)', () => {
         const props = repsPiece().toProps()
         expect(SetPiece.restore(props, motionExercise()).ok).toBe(true)
-        const r = SetPiece.restore(
-            props,
-            timerExercise({ id: asId('ex-step') })
-        )
-        expect(!r.ok && r.error.code).toBe('set_piece.reps_need_template')
+        const detached = motionExercise().withoutMotionTemplate()
+        const restored = SetPiece.restore(props, detached).unwrap()
+        expect(restored.amount).toBe(15)
+        expect(restored.isCompatibleWith(detached)).toBe(false)
+        expect(restored.isCompatibleWith(motionExercise())).toBe(true)
         expect(SetPiece.restore(props, timerExercise()).ok).toBe(false)
+        const bad: [Partial<typeof props>, string][] = [
+            [{ revision: 0 }, 'set_piece.revision'],
+            [{ revision: 2 }, 'set_piece.supersedes'],
+            [{ supersedes: asId('x') }, 'set_piece.supersedes'],
+            [{ source: 'robot' as never }, 'set_piece.source'],
+            [{ target: { type: 'distance' } as never }, 'set_piece.target'],
+        ]
+        for (const [override, code] of bad) {
+            const r = SetPiece.restore(
+                { ...props, ...override },
+                motionExercise()
+            )
+            expect(!r.ok && r.error.code, code).toBe(code)
+        }
+    })
+
+    it('numbers revisions and links each version to the one it supersedes (M5)', () => {
+        const v1 = repsPiece()
+        expect([v1.revision, v1.supersedes]).toEqual([1, undefined])
+        const v2 = v1
+            .revise(
+                asId('sp-2'),
+                { sets: 4 },
+                { validFrom: day('2026-12-14'), source: 'rule' },
+                motionExercise()
+            )
+            .unwrap()
+        expect([v2.revision, v2.supersedes]).toEqual([2, 'sp-step-1'])
+        expect(
+            v2.revise(
+                asId('sp-2'),
+                {},
+                { validFrom: day('2026-12-14'), source: 'user' },
+                motionExercise()
+            ).ok
+        ).toBe(false)
     })
 
     it('Targets helpers', () => {

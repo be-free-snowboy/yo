@@ -158,7 +158,8 @@
                 },
                 "restSec": 45,
                 "validFrom": "2026-03-01",
-                "source": "user"
+                "source": "user",
+                "revision": 1
             },
             {
                 "id": "sp.plank.2",
@@ -171,7 +172,9 @@
                 "restSec": 45,
                 "validFrom": "2026-03-08",
                 "source": "rule",
-                "reason": "+5초"
+                "reason": "+5초",
+                "revision": 2,
+                "supersedes": "sp.plank.1"
             },
             {
                 "id": "sp.plank.3",
@@ -183,7 +186,22 @@
                 },
                 "restSec": 45,
                 "validFrom": "2026-03-08",
-                "source": "ai"
+                "source": "ai",
+                "revision": 3,
+                "supersedes": "sp.plank.2"
+            },
+            {
+                "id": "sp.squat.1",
+                "exerciseId": "ex.squat",
+                "sets": 3,
+                "target": {
+                    "type": "time",
+                    "seconds": 30
+                },
+                "restSec": 45,
+                "validFrom": "2026-02-01",
+                "source": "user",
+                "revision": 1
             },
             {
                 "id": "sp.step.1",
@@ -196,19 +214,8 @@
                 "restSec": 60,
                 "validFrom": "2026-03-01",
                 "source": "rule",
-                "reason": "3세트 모두 여유 있게 달성"
-            },
-            {
-                "id": "sp.squat.1",
-                "exerciseId": "ex.squat",
-                "sets": 3,
-                "target": {
-                    "type": "time",
-                    "seconds": 30
-                },
-                "restSec": 45,
-                "validFrom": "2026-02-01",
-                "source": "user"
+                "reason": "3세트 모두 여유 있게 달성",
+                "revision": 1
             }
         ],
         "weekPlans": [

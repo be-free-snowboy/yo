@@ -24,7 +24,10 @@ export interface MotionTemplateProps {
     readonly version: number
     readonly view: CameraView
     readonly fps: number
-    /** Normalized reference skeleton, frame × 33 × (x, y, z). May be empty for starter templates. */
+    /**
+     * Normalized reference skeleton, frame × 33 × (x, y, z). May be empty for starter
+     * templates. The entity keeps a private copy; treat the array as read-only.
+     */
     readonly frames: Float32Array
     readonly signal: SignalSpec
     readonly thresholds: RepThresholds
@@ -88,9 +91,12 @@ export class MotionTemplate implements MotionTemplateProps {
             return fail('ref_range', 'refRange must be positive')
         if (props.restSide !== 'low' && props.restSide !== 'high')
             return fail('rest_side', 'restSide must be low or high')
+        if (props.view !== 'front' && props.view !== 'side')
+            return fail('view', 'view must be front or side')
         return Result.ok(
             new MotionTemplate({
                 ...props,
+                frames: new Float32Array(props.frames),
                 signal: signal.value,
                 thresholds: Object.freeze({ low, high }),
                 repMs: Object.freeze({ min, max }),

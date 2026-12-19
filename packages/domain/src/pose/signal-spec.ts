@@ -35,7 +35,7 @@ export const SignalSpecs = {
         side: string
     }): Result<SignalSpec, ValidationError> {
         const kind = input.kind as SignalKind
-        if (!(kind in ARITY)) {
+        if (!Object.hasOwn(ARITY, kind)) {
             return Result.err(
                 new ValidationError(
                     'signal.kind',

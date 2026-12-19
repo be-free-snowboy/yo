@@ -4,15 +4,15 @@ import type { SqlRow, SqlValue } from '../../sql/sql-database'
 import { CorruptionGuard, nullable, rowIdOf } from './corruption-guard'
 
 /**
- * `set_pieces` table ⇄ `SetPiece`. Rows are immutable goal versions; `revision` is a
- * table-wide insertion counter that orders versions sharing a `valid_from` (the later
- * one supersedes, as in `GoalHistory`).
+ * `set_pieces` table ⇄ `SetPiece`. Rows are immutable goal versions; `revision` is the
+ * domain's per-exercise version number, which orders versions sharing a `valid_from`
+ * (the higher one supersedes, as in `GoalHistory`).
  */
 export class SetPieceRows {
-    /** Inserts a new version with the next revision; a duplicate id is ignored. */
+    /** Inserts a new version; a duplicate id is ignored (checked by the caller). */
     static readonly INSERT = `INSERT INTO set_pieces
-        (id, exercise_id, sets, target_type, target_amount, rest_sec, valid_from, source, reason, revision)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(revision), 0) + 1 FROM set_pieces))
+        (id, exercise_id, sets, target_type, target_amount, rest_sec, valid_from, source, reason, revision, supersedes)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (id) DO NOTHING`
 
     private readonly guard = new CorruptionGuard('set_pieces')
@@ -32,6 +32,8 @@ export class SetPieceRows {
             data.validFrom,
             data.source,
             data.reason ?? null,
+            data.revision,
+            data.supersedes ?? null,
         ]
     }
 
@@ -60,6 +62,8 @@ export class SetPieceRows {
             validFrom: row.valid_from,
             source: row.source,
             reason: nullable(row.reason),
+            revision: row.revision,
+            supersedes: nullable(row.supersedes),
         })
         return this.guard.domain(id, this.codec.toDomain(data, exercise))
     }

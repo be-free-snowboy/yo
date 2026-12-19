@@ -121,6 +121,9 @@ describe('SetLog', () => {
             [{ endedAt: 0 }, 'set_log.time'],
             [{ avgHz: -1 }, 'set_log.avg_hz'],
             [{ range: Number.POSITIVE_INFINITY }, 'set_log.range'],
+            [{ avgHz: Number.POSITIVE_INFINITY }, 'set_log.avg_hz'],
+            [{ countedBy: 'magic' as never }, 'set_log.counted_by'],
+            [{ targetType: 'distance' as never }, 'set_log.target_type'],
         ]
         for (const [override, code] of bad) {
             const r = SetLogs.create({ ...log(), ...override })
@@ -184,6 +187,12 @@ describe('Session', () => {
         expect(Session.restore(props).ok).toBe(true)
         expect(Session.restore({ ...props, endedAt: -5 }).ok).toBe(false)
         expect(Session.restore({ ...props, id: asId('other') }).ok).toBe(false)
+        expect(Session.restore({ ...props, setLogs: [log(), log()] }).ok).toBe(
+            false
+        )
+        expect(Session.restore({ ...props, light: 'blue' as never }).ok).toBe(
+            false
+        )
     })
 })
 

@@ -108,19 +108,31 @@ describe('corrupt rows surface as PersistenceCorruptionError', () => {
         })
     })
 
-    it('set piece: missing exercise, reps on a timer exercise, impossible date', async () => {
+    it('set piece: missing exercise and impossible date are corrupt; historical reps on a now-timer exercise load (M6)', async () => {
         await repos.exercises.save(timerExercise('ex.a'))
-        const insert = `INSERT INTO set_pieces VALUES (?, ?, ?, 3, ?, 10, 30, ?, 'user', NULL)`
-        await db.run(insert, ['sp.1', 1, 'ex.ghost', 'time', '2026-03-01'])
-        await db.run(insert, ['sp.2', 2, 'ex.a', 'reps', '2026-03-01'])
-        await db.run(insert, ['sp.3', 3, 'ex.a', 'time', '2026-02-30'])
+        const insert = `INSERT INTO set_pieces VALUES (?, ?, ?, ?, 3, ?, 10, 30, ?, 'user', NULL)`
+        await db.run(insert, [
+            'sp.1',
+            1,
+            null,
+            'ex.ghost',
+            'time',
+            '2026-03-01',
+        ])
+        await db.run(insert, ['sp.2', 1, null, 'ex.a', 'reps', '2026-03-01'])
+        await db.run(insert, ['sp.3', 2, 'sp.2', 'ex.a', 'time', '2026-04-31'])
         expect(
             (await corruption(repos.setPieces.get(pieceId('sp.1')))).message
         ).toMatch(/exercise does not exist/)
+        const historical = await repos.setPieces.get(pieceId('sp.2'))
+        expect(historical?.target).toEqual({ type: 'reps', reps: 10 })
         expect(
-            (await corruption(repos.setPieces.get(pieceId('sp.2')))).details
-        ).toMatchObject({ causeCode: 'set_piece.reps_need_template' })
-        await db.run('DELETE FROM set_pieces WHERE id = ?', ['sp.2'])
+            historical?.isCompatibleWith(
+                (await repos.exercises.get(exerciseId('ex.a')))!
+            )
+        ).toBe(false)
+        await db.run('DELETE FROM set_pieces WHERE id = ?', ['sp.1'])
+
         expect(
             (await corruption(repos.setPieces.currentAt(d('2026-12-31'))))
                 .details

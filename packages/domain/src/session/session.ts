@@ -81,6 +81,28 @@ export class Session implements SessionProps {
                 )
             )
         }
+        const keys = new Set(
+            props.setLogs.map((l) => `${l.setPieceId}#${l.setIndex}`)
+        )
+        if (keys.size !== props.setLogs.length) {
+            return Result.err(
+                new ValidationError(
+                    'session.duplicate_set',
+                    'A set was recorded twice'
+                )
+            )
+        }
+        if (
+            props.light !== undefined &&
+            !['green', 'yellow', 'red'].includes(props.light)
+        ) {
+            return Result.err(
+                new ValidationError(
+                    'session.light',
+                    `Unknown pain light "${props.light}"`
+                )
+            )
+        }
         return Result.ok(
             new Session({
                 ...props,

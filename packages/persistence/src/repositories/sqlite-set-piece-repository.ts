@@ -81,10 +81,12 @@ export class SqliteSetPieceRepository implements SetPieceRepository {
         })
     }
 
-    /** Every stored version in insertion order (backups). */
+    /** Every stored version, per exercise in revision order (backups). */
     async all(): Promise<SetPiece[]> {
         return this.hydrate(
-            await this.db.all('SELECT * FROM set_pieces ORDER BY revision')
+            await this.db.all(
+                'SELECT * FROM set_pieces ORDER BY exercise_id, revision'
+            )
         )
     }
 

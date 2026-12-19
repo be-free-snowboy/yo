@@ -116,6 +116,30 @@ export class Exercise implements ExerciseProps {
                 )
             )
         }
+        if (
+            !['strength', 'aerobic', 'isometric', 'mobility'].includes(
+                input.modality
+            )
+        ) {
+            return Result.err(
+                new ValidationError(
+                    'exercise.modality',
+                    `Unknown modality "${input.modality}"`
+                )
+            )
+        }
+        if (
+            input.kind !== undefined &&
+            input.kind !== 'motion' &&
+            input.kind !== 'timer'
+        ) {
+            return Result.err(
+                new ValidationError(
+                    'exercise.kind',
+                    `Unknown kind "${input.kind}"`
+                )
+            )
+        }
         const muscles = MuscleLoads.parse(input.muscles)
         if (!muscles.ok) return Result.err(muscles.error)
         const equipment = input.equipment ?? []

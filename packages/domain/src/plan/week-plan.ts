@@ -37,6 +37,14 @@ export class WeekPlan implements WeekPlanProps {
     }
 
     static create(props: WeekPlanProps): Result<WeekPlan, ValidationError> {
+        if (!['proposed', 'active', 'archived'].includes(props.status)) {
+            return Result.err(
+                new ValidationError(
+                    'plan.status',
+                    `Unknown plan status "${props.status}"`
+                )
+            )
+        }
         const days: Record<Weekday, readonly SetPieceId[]> = emptyWeekDays()
         for (const day of WEEKDAYS) {
             const ids = props.days[day] ?? []

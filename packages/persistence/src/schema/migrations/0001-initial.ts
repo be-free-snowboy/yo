@@ -68,8 +68,9 @@ export const migration0001 = new SqlScriptMigration(1, 'initial schema', [
 
     `CREATE TABLE set_pieces (
         id TEXT PRIMARY KEY NOT NULL,
-        -- table-wide insertion order; breaks ties between versions sharing valid_from
-        revision INTEGER NOT NULL UNIQUE,
+        -- domain revision: 1 for the first goal, +1 per version of the same exercise
+        revision INTEGER NOT NULL CHECK (revision >= 1),
+        supersedes TEXT,
         exercise_id TEXT NOT NULL
             REFERENCES exercises (id) DEFERRABLE INITIALLY DEFERRED,
         sets INTEGER NOT NULL,
@@ -78,7 +79,9 @@ export const migration0001 = new SqlScriptMigration(1, 'initial schema', [
         rest_sec INTEGER NOT NULL,
         valid_from TEXT NOT NULL ${DATE('valid_from')},
         source TEXT NOT NULL,
-        reason TEXT
+        reason TEXT,
+        UNIQUE (exercise_id, revision),
+        CHECK ((revision = 1) = (supersedes IS NULL))
     ) STRICT`,
     `CREATE INDEX set_pieces_history ON set_pieces (exercise_id, valid_from, revision)`,
     // Yo invariant 4: a goal version is never overwritten; changes are new rows.
