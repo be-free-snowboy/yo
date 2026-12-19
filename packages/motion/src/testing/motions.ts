@@ -60,8 +60,6 @@ export class StepUp implements Movement {
         const rise = plateau(p, 0.15, 0.45, 0.55, 0.85)
         const lead = plateau(p, 0, 0.15, 0.85, 1)
         const trail = plateau(p, 0.3, 0.45, 0.55, 0.7)
-        const liftArc = (t: number) =>
-            Math.sin(Math.PI * Math.min(1, Math.max(0, t))) * 0.12
         const leadAirborne =
             p < 0.15
                 ? liftArc(p / 0.15)
