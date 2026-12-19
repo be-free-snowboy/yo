@@ -119,6 +119,19 @@ function TodayContent({
                 />
             ) : null}
         </>
+    ) : model.makeUp ? (
+        <Button
+            title={model.makeUp.label}
+            size="large"
+            fullWidth
+            haptic="medium"
+            accessibilityHint={ko.today.makeUpHint}
+            onPress={() => {
+                if (model.makeUp)
+                    router.push(Routes.readinessFor(model.makeUp.day))
+            }}
+            testID="today.makeUp"
+        />
     ) : undefined
 
     return (
@@ -268,9 +281,15 @@ function TodayContent({
                     title={
                         model.painPaused
                             ? ko.today.painRestDay
-                            : ko.today.restDay
+                            : model.waitingForReview
+                              ? ko.today.reviewFirst
+                              : ko.today.restDay
                     }
-                    message={ko.today.restDayMessage}
+                    message={
+                        model.waitingForReview && !model.painPaused
+                            ? ko.today.reviewFirstMessage
+                            : ko.today.restDayMessage
+                    }
                     icon="figure"
                 />
             )}

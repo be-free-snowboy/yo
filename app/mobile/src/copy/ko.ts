@@ -51,6 +51,13 @@ export const ko = {
         estimated: (min: number) => `약 ${min}분`,
         restDay: '오늘은 쉬는 날이에요',
         restDayMessage: '쉬는 것도 운동의 일부예요. 내일 다시 만나요.',
+        makeUp: (day: string, min: number) =>
+            `놓친 ${day} 운동 하기 · ${min}분`,
+        makeUpHint:
+            '계획한 날을 놓쳤다면 오늘 대신 해요. 꾸준함 링에 그날 몫으로 들어가요.',
+        reviewFirst: '리뷰를 마치면 이번 주 운동이 나와요',
+        reviewFirstMessage:
+            '지난주를 돌아보고 이번 주 목표를 정하면 바로 시작할 수 있어요.',
         painPaused: (names: string) =>
             `통증 때문에 이번 주는 쉬어요 · ${names}`,
         painRestDay: '통증 때문에 오늘은 쉬어요',

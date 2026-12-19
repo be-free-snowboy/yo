@@ -35,6 +35,13 @@ export interface WorkoutJournal {
     readonly prepareMs: number
     readonly items: readonly JournalItem[]
     readonly commands: readonly JournalCommand[]
+    /**
+     * This workout's own choices on the run screen, which outlive a kill (final trial,
+     * F5): the voice toggle (absent: the 설정 preference) and tap counting for camera
+     * sets (`countByHand`). Optional, so journals written before them still parse.
+     */
+    readonly voice?: boolean
+    readonly handCounting?: boolean
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
@@ -109,7 +116,11 @@ export const WorkoutJournals = {
             !Array.isArray(value['items']) ||
             !Array.isArray(value['commands']) ||
             !value['items'].every(isItem) ||
-            !value['commands'].every(isCommand)
+            !value['commands'].every(isCommand) ||
+            (value['voice'] !== undefined &&
+                typeof value['voice'] !== 'boolean') ||
+            (value['handCounting'] !== undefined &&
+                typeof value['handCounting'] !== 'boolean')
         )
             return undefined
         return value as unknown as WorkoutJournal

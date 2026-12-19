@@ -13,6 +13,7 @@ import {
     type SessionId,
     type Target,
     type WeekPlan,
+    type Weekday,
 } from '@yo/domain'
 import type { Repositories } from '../ports/repositories'
 import { AppErrors } from '../shared/errors'
@@ -63,6 +64,16 @@ export interface TodayOverview {
     }
     /** The week's review can be done (last day of the plan week or later). */
     readonly reviewDue: boolean
+    /**
+     * Nothing is planned today, but a planned day earlier this week was missed: its
+     * workout can be done today instead (spec 링 "계획이 없던 날의 추가 운동"; an extra
+     * day makes up for a missed one in the rings and the review). The latest missed day.
+     * Start it with `planDay` (final trial, F4).
+     */
+    readonly makeUp?: {
+        readonly day: Weekday
+        readonly estimatedSeconds: number
+    }
     /** A workout was interrupted (app killed): offer to resume it. */
     readonly unfinishedSessionId?: SessionId
     /**
@@ -122,8 +133,9 @@ export class GetTodayOverview implements UseCase<TodayInput, TodayOverview> {
         const plan = program.plan
         const weekStart =
             plan?.weekStart ?? today.startOfWeek(profile.weekStartsOn)
+        // The week before too: the morning questions and late red lights (PainPauses).
         const sessions = await repos.sessions.between(
-            weekStart.addDays(-2),
+            weekStart.addDays(-7),
             weekStart.addDays(6)
         )
         const goals = new Map(
@@ -151,6 +163,12 @@ export class GetTodayOverview implements UseCase<TodayInput, TodayOverview> {
                 (s) => s.isFinished && s.painAfter === undefined && s.hasWork()
             )
             .toSorted((a, b) => b.startedAt - a.startedAt)[0]
+        const makeUp =
+            plan &&
+            !trainedToday &&
+            plan.setPiecesOn(today.weekday()).length === 0
+                ? await this.makeUp(plan, today, sessions, input)
+                : undefined
         const painPaused = []
         for (const id of program.painPaused) {
             const exercise = await repos.exercises.get(id)
@@ -199,8 +217,48 @@ export class GetTodayOverview implements UseCase<TodayInput, TodayOverview> {
                   }
                 : {}),
             reviewDue: await this.reviews.isDue(today),
+            ...(makeUp ? { makeUp } : {}),
             ...(unfinished ? { unfinishedSessionId: unfinished.id } : {}),
             painPaused,
         })
+    }
+
+    /**
+     * The latest planned day of this week before today with no training, unless an
+     * extra day this week already made up for every missed one (as the rings count).
+     */
+    private async makeUp(
+        plan: WeekPlan,
+        today: LocalDate,
+        sessions: readonly { readonly date: LocalDate; hasWork(): boolean }[],
+        input: TodayInput
+    ): Promise<TodayOverview['makeUp']> {
+        const trained = new Set(
+            sessions
+                .filter(
+                    (s) =>
+                        s.hasWork() &&
+                        plan.contains(s.date) &&
+                        s.date.isBefore(today)
+                )
+                .map((s) => s.date.toString())
+        )
+        const planned = plan.plannedDates().filter((d) => d.isBefore(today))
+        const missedDays = planned.filter((d) => !trained.has(d.toString()))
+        const plannedSet = new Set(planned.map((d) => d.toString()))
+        const extras = [...trained].filter((d) => !plannedSet.has(d)).length
+        const missed =
+            missedDays.length > extras ? missedDays.at(-1) : undefined
+        if (!missed) return undefined
+        const program = await this.composer.compose(today, {
+            cameraAvailable: input.cameraAvailable,
+            planDay: missed.weekday(),
+        })
+        return program.items.length > 0
+            ? {
+                  day: missed.weekday(),
+                  estimatedSeconds: program.estimatedSeconds,
+              }
+            : undefined
     }
 }

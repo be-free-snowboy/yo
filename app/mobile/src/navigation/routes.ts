@@ -23,6 +23,11 @@ export const Routes = {
     actionPlans: '/settings/action-plans',
     onboarding: '/onboarding',
     readiness: '/readiness',
+    /** The readiness check before making up a missed planned day (final trial, F4). */
+    readinessFor: (planDay: string): Href => ({
+        pathname: '/readiness',
+        params: { planDay },
+    }),
     workout: '/workout',
     summary: (sessionId: string): Href => ({
         pathname: '/summary',

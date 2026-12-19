@@ -224,7 +224,10 @@ HysteresisRepCounter (+ RepGate, VisibilityGate) → RepEvent`, with
   were missing for more than 500 ms of it (`outOfFrame`, triggering the
   "화면 안으로 들어와 주세요" prompt).
 - **10 Hz gate (`InferenceRateMonitor`).** Measures inferences in a sliding 2 s window.
-  Below 10 Hz for 3 s → `degrade` (lower input resolution, hide skeleton). Still below
+  Below 10 Hz for 3 s → `degrade` (the run screen says "속도 부족"; the spec's lower
+  input resolution and hidden skeleton are not built: the camera keeps a fixed VGA
+  input and the app draws no skeleton overlay, see `packages/pose-native/README.md`
+  and the final trial's open items). Still below
   for another 3 s → `fallback` (voice notice, tap counting; logs record
   `countedBy: 'manual'`). Recovery requires 3 s above 12 Hz (hysteresis).
 - **Set activity (automatic start/stop).** `SetActivityDetector`: the ready pose
@@ -328,6 +331,16 @@ HysteresisRepCounter (+ RepGate, VisibilityGate) → RepEvent`, with
     matrix; it needs device validation (spec Phase 0) before it can be claimed for
     phones.
 
+    The final trial measured both directions out of sample. With white noise, five new
+    scripts (3 reps on 3; a 4 s stand on the box mid-set; 20 quick reps; 3 s out of
+    frame; the phone bumped 3 % of the image) over seeds 91–92 gave 0 over-counts. With
+    time-correlated landmark noise (AR(1), τ 80–250 ms, σ 0.006–0.010 on top of white
+    σ 0.004), 12 of 698 camera-counted sets over-counted by 1–4: standing still on an
+    8 cm box, and a half step on 8–10 cm boxes (final trial, F8). A 4 s stand on the box
+    loses that rep in about half the sets, and a bumped phone loses one, both without the
+    "+1" notice (F9). Real pose noise is correlated, so low boxes are the case to check
+    first on a phone (`docs/device-verification.md`).
+
 - **Enrollment.** From a reference clip: extract and normalize frames, compute every
   candidate signal, score each by periodicity (normalized autocorrelation peak in the
   plausible rep-period band) × amplitude (robust p95 − p5 relative to the signal's
@@ -400,7 +413,12 @@ items: exercise, set piece, mode `camera | timer`). Phases:
   exercises (`Session.lightFor`), and an unanswered question applies it to the whole
   session. A red exercise is not offered again for the rest of that plan week (the
   application lists it as `painPaused` on the 오늘 screen) — red means stop, not "skip
-  progression and carry on Wednesday" (trial #4, F1). An exercise removed for pain comes back at the recovery level after a
+  progression and carry on Wednesday" (trial #4, F1). A red that arrives after the next week
+  was planned (the next-morning answer to a workout on the week's last day, whose review
+  is due that evening, or a workout after the review was decided) holds the exercise
+  back in the new week too, and that week's review takes it out like any red one
+  (`PainPauses` reads the week before; `ExerciseWeek.light` carries such a late red;
+  final trial, F1). An exercise removed for pain comes back at the recovery level after a
   pain-free week, on the current schedule (its former days that are still training days,
   then the others, as often as before; never a day the schedule dropped); if every exercise stopped, the review returns `restart` and the
   application builds a gentle week without them (never an empty week).
@@ -508,9 +526,11 @@ days and (b) word the change reasons and the three feedback sentences.
 1. `PlanningContextBuilder` → JSON built field by field from an allow-list: exercises
    as opaque refs (`"e1"`) with Korean name, modality and muscle groups, the rule
    engine's next-week target (sets + reps/seconds) and days, last-4-weeks adherence,
-   session RPE, **pain light colour only**, available weekdays, goal. No names, time
-   zone, raw pain, video, skeleton, stored ids or free text. The ref ↔ id table stays
-   on the device.
+   session RPE, **pain light colour only**, available weekdays, goal, and the rule
+   engine's decision with its reason. No user name, time zone, raw pain, sore areas
+   (a reason for a sore area is sent without the body part; final trial, F2), video,
+   skeleton, stored ids or notes. The one free text is the name of an exercise the user
+   created, which is the label they gave it. The ref ↔ id table stays on the device.
 2. Provider returns JSON conforming to `AI_PLAN_SCHEMA`: `days[{weekday, exercises}]`,
    `changes[{ref, reason}]`, `weeklyFeedback{result, strength, change}`. The schema has
    no numeric field and uses only keywords every provider accepts (closed objects,
@@ -588,16 +608,16 @@ All of time, randomness, sleeping, hashing, HTTP and secrets enter through ports
   modals. Route files only re-export screens from `src/screens`.
 - **Layout of `app/mobile/src`.**
 
-    | Folder         | Contents                                                                                                                                                                                                                          |
-    | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-    | `composition`  | `createMobileContainer` (the composition root), `YoProvider` (context: use cases, device services, theme, haptics), `AppBootstrap` (builds once, shows a retryable start-up error), `StartupEffects` (reminders, workout resume). |
-    | `adapters`     | Every device port, one folder each (below). The only code that imports a native module (checked).                                                                                                                                 |
-    | `screens`      | One folder per feature; screens call use cases through `useYo()` and render `@yo/ui`.                                                                                                                                             |
-    | `presentation` | Pure mappers from use-case results to UI props (`toTodayModel`, `toWorkoutModel`, `toReviewModel` …) and formatters — no rules, only wording.                                                                                     |
-    | `hooks`        | `useQuery` (reads; newest load wins), `useAction` (commits: pending, error, success/error haptic), `useWorkout` (subscribes to the session, ticks, foreground catch-up), `useFocusReload`.                                        |
-    | `copy`         | All Korean copy (`ko.ts`, spec wording) and `errorMessage(code)` for every stable error code.                                                                                                                                     |
-    | `navigation`   | Route table and the native-stack options.                                                                                                                                                                                         |
-    | `testing`      | `createTestContainer` (the composition over `createTestApplication`) for screen tests.                                                                                                                                            |
+    | Folder         | Contents                                                                                                                                                                                                                                                                          |
+    | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+    | `composition`  | `createMobileContainer` (the composition root), `YoProvider` (context: use cases, device services, theme, haptics), `AppBootstrap` (builds once, shows a retryable start-up error), `StartupEffects` (reminders on launch and on every return to the foreground, workout resume). |
+    | `adapters`     | Every device port, one folder each (below). The only code that imports a native module (checked).                                                                                                                                                                                 |
+    | `screens`      | One folder per feature; screens call use cases through `useYo()` and render `@yo/ui`.                                                                                                                                                                                             |
+    | `presentation` | Pure mappers from use-case results to UI props (`toTodayModel`, `toWorkoutModel`, `toReviewModel` …) and formatters — no rules, only wording.                                                                                                                                     |
+    | `hooks`        | `useQuery` (reads; newest load wins), `useAction` (commits: pending, error, success/error haptic), `useWorkout` (subscribes to the session, ticks, foreground catch-up), `useFocusReload`.                                                                                        |
+    | `copy`         | All Korean copy (`ko.ts`, spec wording) and `errorMessage(code)` for every stable error code.                                                                                                                                                                                     |
+    | `navigation`   | Route table and the native-stack options.                                                                                                                                                                                                                                         |
+    | `testing`      | `createTestContainer` (the composition over `createTestApplication`) for screen tests.                                                                                                                                                                                            |
 
 - **Composition root.** `src/composition/create-mobile-container.ts` opens and migrates
   the database, builds every adapter and calls `createYoApplication` exactly once; the
@@ -706,7 +726,10 @@ stable codes (`app.not_onboarded`, `workout.nothing_today`, `review.stale`, …)
   _in effect today_ (an edit or a removed template applies at once), picks the counting
   mode (camera only with a calibrated template; an uncalibrated starter is counted by hand
   and reported as `trialRequired`), then applies readiness (P2) and the minimum session
-  (P1) to today's dose only.
+  (P1) to today's dose only. On a day without a plan, when a planned day earlier in the
+  week was missed (and no extra day made up for it yet), 오늘 offers that day's workout
+  (`TodayOverview.makeUp`, started with `planDay` through the readiness check); the rings
+  and the review count it as making up the missed day (final trial, F4).
 - **Workout.** `WorkoutSessionService` wraps `WorkoutRunner`: after every set (and every
   pause, resume, skip and end) the session and a _command journal_ (the program as
   started + every command with its instant) are written in one transaction. Because the
@@ -720,7 +743,8 @@ stable codes (`app.not_onboarded`, `workout.nothing_today`, `review.stale`, …)
   `REJECTION_NOTICE_MS` (cleared by +1), and one out of frame plays "화면 안으로 들어와
   주세요". `setVoice(on)` cancels the scheduled cues or re-plans the current phase's;
   `countByHand()` turns this workout's camera sets into tap counting, keeping the count
-  of the set in progress. The 10 Hz gate is judged only while the camera runs (not in
+  of the set in progress. Both choices are kept in the journal, so a workout resumed after a kill
+  stays quiet or tap-counted (final trial, F5). The 10 Hz gate is judged only while the camera runs (not in
   a pause) and restarts its window whenever inference restarts. After every change it
   re-plans voice cues, phase-end notifications
   (cancel by `PHASE_END_ID_PREFIX`) and the Live Activity; the camera runs only during
