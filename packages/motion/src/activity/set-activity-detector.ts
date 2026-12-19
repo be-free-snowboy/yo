@@ -159,7 +159,25 @@ export class SetActivityDetector {
 
     /** Median raw value of the most recent still window of at least `ms`, if any. */
     stillRestValue(now: number, ms: number): number | null {
-        return this.heldStill(now, ms)?.restRaw ?? null
+        return this.stillRest(now, ms)?.restRaw ?? null
+    }
+
+    /** Noise σ of the remembered window (up to `ms`), whether still or not. */
+    recentNoise(now: number, ms: number): number {
+        const values = this.window
+            .filter((s) => s.at >= now - ms)
+            .map((s) => s.value)
+        return estimateNoise(values)
+    }
+
+    /** The most recent still window of at least `ms`: its median raw value and noise σ. */
+    stillRest(
+        now: number,
+        ms: number
+    ): { restRaw: number; noise: number } | null {
+        const held = this.heldStill(now, ms)
+        if (held) this.noise = held.noise
+        return held
     }
 
     private whileWaiting(sample: ActivitySample): ActivityEvent[] {

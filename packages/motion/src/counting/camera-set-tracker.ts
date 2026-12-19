@@ -23,6 +23,17 @@ export type TrackerEvent =
     | RepEvent
     | ActivityEvent
     | ({ readonly type: 'rate' } & RateTransition)
+    /**
+     * The camera was abandoned for tap counting because at the ready pose the rest noise
+     * reaches too close to the near threshold: counting would miss rests or invent reps.
+     */
+    | {
+          readonly type: 'unreliable'
+          readonly reason: 'restNoise'
+          readonly at: number
+          /** Distance from rest to the near threshold, in measured noise σ. */
+          readonly margin: number
+      }
 
 export interface CameraSetOptions {
     readonly counting: Partial<RepCountingOptions>
@@ -32,6 +43,14 @@ export interface CameraSetOptions {
     readonly startOnFirstRep: boolean
     /** Still window that calibrates a height baseline when no ready pose came yet. */
     readonly stillCalibrationMs: number
+    /**
+     * Least distance, in rest-noise σ, between rest and the near threshold (trial #3,
+     * m8). Below it (a low box on a noisy camera) the set falls back to tap counting
+     * instead of counting silently wrong. Tuned on the box × torso × noise matrix in
+     * robustness.int.test.ts: the one silent failure measured 2.9 σ, every accurate set
+     * at least 3.3 σ.
+     */
+    readonly minRestMargin: number
 }
 
 const DEFAULTS: CameraSetOptions = {
@@ -40,6 +59,7 @@ const DEFAULTS: CameraSetOptions = {
     rate: {},
     startOnFirstRep: true,
     stillCalibrationMs: 600,
+    minRestMargin: 3.2,
 }
 
 export interface CameraSetDeps {
@@ -71,6 +91,7 @@ export interface CameraSetResult {
  */
 export class CameraSetTracker {
     private readonly options: CameraSetOptions
+    private readonly spec: CountingSpec
     private readonly counting: RepCountingSession
     private readonly activity: SetActivityDetector
     private readonly rate: InferenceRateMonitor
@@ -86,6 +107,7 @@ export class CameraSetTracker {
         deps: Partial<CameraSetDeps> = {}
     ) {
         this.options = { ...DEFAULTS, ...options }
+        this.spec = spec
         this.counting = new RepCountingSession(spec, {
             ...this.options.counting,
             // The tracker owns calibration: from the ready pose or a still window.
@@ -137,6 +159,21 @@ export class CameraSetTracker {
 
         const result = this.counting.ingest(frame)
         for (const e of result.events) {
+            if (e.type === 'baseline' && e.reason === 'calibrated') {
+                // No still moment came: the session settled its own rest level from
+                // history. Judge the rest noise over the last second instead.
+                events.push(e)
+                const unreliable = this.checkRestNoise(
+                    0,
+                    t,
+                    this.activity.recentNoise(t, 1000)
+                )
+                if (unreliable) {
+                    events.push(unreliable)
+                    return events
+                }
+                continue
+            }
             if (e.type !== 'rep') {
                 events.push(e)
                 continue
@@ -172,7 +209,14 @@ export class CameraSetTracker {
             reps: this.isActive ? result.count - this.offset : 0,
         }
         for (const e of this.activity.update(sample)) {
-            if (e.type === 'ready') this.counting.calibrateBaseline(e.restValue)
+            if (e.type === 'ready') {
+                this.counting.calibrateBaseline(e.restValue)
+                const unreliable = this.checkRestNoise(e.restValue, e.at)
+                if (unreliable) {
+                    events.push(e, unreliable)
+                    return events
+                }
+            }
             if (e.type === 'started') {
                 this.begin(e, this.counting.snapshot().count, events)
                 continue
@@ -181,11 +225,15 @@ export class CameraSetTracker {
             events.push(e)
         }
         if (this.counting.usesBaseline && !this.counting.isCalibrated) {
-            const rest = this.activity.stillRestValue(
+            const rest = this.activity.stillRest(
                 t,
                 this.options.stillCalibrationMs
             )
-            if (rest !== null) this.counting.calibrateBaseline(rest)
+            if (rest !== null) {
+                this.counting.calibrateBaseline(rest.restRaw)
+                const unreliable = this.checkRestNoise(rest.restRaw, t)
+                if (unreliable) events.push(unreliable)
+            }
         }
         return events
     }
@@ -281,6 +329,27 @@ export class CameraSetTracker {
         if (!stop) return []
         this.stoppedAt = at
         return [stop]
+    }
+
+    /** Falls back to taps when rest noise reaches too close to the near threshold. */
+    private checkRestNoise(
+        restRaw: number,
+        at: number,
+        noise = this.activity.noiseEstimate
+    ): Extract<TrackerEvent, { type: 'unreliable' }> | undefined {
+        if (this.fallenBack) return undefined
+        if (!(noise > 0)) return undefined
+        const near =
+            this.spec.restSide === 'low'
+                ? this.spec.thresholds.low
+                : this.spec.thresholds.high
+        const distance = this.counting.usesBaseline
+            ? Math.abs(near)
+            : Math.abs(near - restRaw)
+        const margin = distance / noise
+        if (margin >= this.options.minRestMargin) return undefined
+        this.fallenBack = true
+        return { type: 'unreliable', reason: 'restNoise', at, margin }
     }
 
     private pushRate(

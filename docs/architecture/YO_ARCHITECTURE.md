@@ -196,7 +196,10 @@ HysteresisRepCounter (+ RepGate, VisibilityGate) → RepEvent`, with
   The baseline is calibrated from the ready pose (or a still window), follows slow
   drift while settled at rest, and self-heals to the rest-side quantile (p10 / p90 of
   the last ~4 s) when it is off by more than one threshold gap — a user who starts on
-  the box or a phone that slips cannot silence the counter. Frames are validated at the
+  the box or a phone that slips cannot silence the counter. The quantile is taken over
+  a 4-sample moving average and corrected by its expected noise bias (z₀.₉ · σ/√4):
+  a raw p10 sits ~1.3 σ below rest, which on a low box and a noisy camera put rest
+  above the near threshold, so the set never idle-stopped (trial #3, m8). Frames are validated at the
   boundary: a non-finite coordinate or visibility makes that landmark invisible.
 - **Filter.** One Euro filter (Casiez et al. 2012) with `minCutoff`, `beta`, `dCutoff`;
   timestamps are real frame times, so variable frame rates are handled.
@@ -216,14 +219,23 @@ HysteresisRepCounter (+ RepGate, VisibilityGate) → RepEvent`, with
 - **Set activity (automatic start/stop).** `SetActivityDetector`: the ready pose
   (all required joints visible, signal within the rest band and still for 1 s, with a
   stillness band widened by measured sensor noise) starts a 3 s countdown (300 ms of
-  lost tracking tolerated), then the set; the set stops when the target is reached or
-  when, after at least one rep, there is no rep progress and the signal stays in the
-  rest region for `idleStopMs` (default 6 s). A user who just starts moving starts the
+  lost tracking tolerated), then the set. Reaching the target is announced
+  (`targetReached`, "목표 달성. 여유 있으면 더 해도 좋아요.") but does not stop a camera set:
+  reps past the target are the evidence a goal needs to increase (trial #3, N1). The
+  set stops when, after at least one rep, there is no rep progress and the signal stays
+  in the rest region for `idleStopMs` (6 s; 2.5 s once the target was reached). Tap
+  counting has no such evidence, so it alone stops at the target. A user who just starts moving starts the
   set with the first rep; reps before the set starts never count. `CameraSetTracker`
   composes counter, activity and the 10 Hz gate per set; the rate monitor is shared
   across the sets of a workout so `fallback` persists, after which camera counting
   freezes and reps come from taps (which are not corrections). The monitor is also
   ticked on a timer, so a camera that delivers no frame at all is detected.
+- **Rest-noise guard.** When the rest level is first known (ready pose, still window,
+  or the baseline's own history), the tracker compares the distance from rest to the
+  near threshold with the rest noise σ. Below 3.2 σ (a 10 cm box on a noisy camera)
+  rest noise would cross the threshold — missed idle stops, invented reps — so the set
+  emits `unreliable` and falls back to tap counting with the same voice notice as the
+  10 Hz gate (`countedBy: 'manual'`). The app never counts silently wrong.
 - **Enrollment.** From a reference clip: extract and normalize frames, compute every
   candidate signal, score each by periodicity (normalized autocorrelation peak in the
   plausible rep-period band) × amplitude (robust p95 − p5 relative to the signal's

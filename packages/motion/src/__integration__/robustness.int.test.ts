@@ -384,6 +384,101 @@ describe('m8 — starter calibration matrix (box × torso × noise)', () => {
         }
     )
 
+    /**
+     * Trial #3, m8 residue: the full set through `CameraSetTracker` with 9 s of rest
+     * before and after, so rest noise is exercised. Each case either refuses to calibrate
+     * (the app asks for a new trial), falls back to tap counting (rest noise too close to
+     * the threshold), or counts the 15 reps (one missed at most, never an invented one)
+     * and stops by itself once the user rests.
+     */
+    const tracked: [number, number, number][] = []
+    for (const box of [0.1, 0.15, 0.2, 0.25])
+        for (const torso of [0.45, 0.58])
+            for (const noise of [0.004, 0.008, 0.01, 0.012])
+                tracked.push([box, torso, noise])
+
+    it.each(tracked)(
+        'box %s m, torso %s m, σ %s, 15 reps between 9 s rests: accurate and idle-stops, or says it cannot',
+        { timeout: 30_000 },
+        (box, torso, noise) => {
+            for (const seed of [7, 8, 9]) {
+                const model = new BodyModel(bodyWithTorso(torso))
+                const movement = new StepUp(box)
+                const trial = new SyntheticPoseStream(movement, {
+                    seed: 100 + seed,
+                    model,
+                    noise,
+                })
+                    .still(2000)
+                    .reps(5, 2000)
+                    .still(2000)
+                    .frames()
+                const calibrated = new StarterCalibrator().fromTrial(
+                    starter('step-up'),
+                    trial
+                )
+                if (!calibrated.ok) continue // the app asks for a new trial
+                const { events, result } = runSet(
+                    starter('step-up'),
+                    new SyntheticPoseStream(movement, {
+                        seed: 200 + seed,
+                        model,
+                        noise,
+                    })
+                        .still(9000)
+                        .reps(15, 2000, { tempoJitter: 0.25 })
+                        .still(9000)
+                        .frames(),
+                    15,
+                    new CameraSetTracker(calibrated.value, 15)
+                )
+                const label = `seed ${seed}: ${result.achieved} by ${result.countedBy}`
+                const fellBack = events.some((e) => e.type === 'unreliable')
+                const idle = events.some(
+                    (e) => e.type === 'stopped' && e.reason === 'idle'
+                )
+                const honest = fellBack
+                    ? result.countedBy === 'manual' && result.achieved === 0
+                    : result.achieved >= 14 && result.achieved <= 15 && idle
+                expect(honest, `${label}, idle ${idle}`).toBe(true)
+            }
+        }
+    )
+
+    it('the low-box, noisy-camera set that used to miscount now falls back to taps', () => {
+        const model = new BodyModel(bodyWithTorso(0.52))
+        const movement = new StepUp(0.1)
+        const trial = new SyntheticPoseStream(movement, {
+            seed: 108,
+            model,
+            noise: 0.012,
+        })
+            .still(2000)
+            .reps(5, 2000)
+            .still(2000)
+            .frames()
+        const calibrated = new StarterCalibrator()
+            .fromTrial(starter('step-up'), trial)
+            .unwrap()
+        const { events, result } = runSet(
+            starter('step-up'),
+            new SyntheticPoseStream(movement, {
+                seed: 208,
+                model,
+                noise: 0.012,
+            })
+                .still(9000)
+                .reps(15, 2000, { tempoJitter: 0.25 })
+                .still(9000)
+                .frames(),
+            15,
+            new CameraSetTracker(calibrated, 15)
+        )
+        const unreliable = events.find((e) => e.type === 'unreliable')
+        expect(unreliable).toMatchObject({ reason: 'restNoise' })
+        expect(result.countedBy).toBe('manual')
+    })
+
     it(
         'a 10 cm box at σ 0.01 either calibrates accurately or asks for a new trial — never a silent miscount',
         { timeout: 30_000 },

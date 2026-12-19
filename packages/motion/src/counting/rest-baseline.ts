@@ -142,15 +142,72 @@ export class RestBaseline {
         return true
     }
 
-    /** Rest-side quantile of the rolling history, once it spans long enough. */
+    /**
+     * Rest-side quantile of the rolling history, once it spans long enough.
+     *
+     * Trial #3, m8: a quantile of raw samples is biased by the sensor noise (p10 of a
+     * noisy rest sits ~1.28 σ below the true rest), which on a low box and a noisy camera
+     * put the baseline a whole near-threshold away from rest, so rest read as movement
+     * and the set never idle-stopped. The quantile is therefore taken over a short moving
+     * average (noise ÷ √n) and corrected by the remaining expected bias.
+     */
     private restLevel(t: number): number | undefined {
         const first = this.history[0]
         if (!first || t - first.t < this.options.healMinSpanMs) return undefined
-        const sorted = this.history.map((s) => s.v).toSorted((a, b) => a - b)
+        const values = this.history.map((s) => s.v)
+        const n = Math.min(SMOOTHING_SAMPLES, values.length)
+        const averaged: number[] = []
+        let sum = 0
+        for (let i = 0; i < values.length; i++) {
+            sum += values[i] as number
+            if (i >= n) sum -= values[i - n] as number
+            if (i >= n - 1) averaged.push(sum / n)
+        }
+        const sorted = averaged.toSorted((a, b) => a - b)
         const q =
             this.restSide === 'low'
                 ? this.options.healQuantile
                 : 1 - this.options.healQuantile
-        return sorted[Math.round((sorted.length - 1) * q)] as number
+        const quantile = sorted[Math.round((sorted.length - 1) * q)] as number
+        const sigma = estimateNoise(values) / Math.sqrt(n)
+        const bias = normalQuantile(1 - this.options.healQuantile) * sigma
+        return this.restSide === 'low' ? quantile + bias : quantile - bias
     }
+}
+
+/** Samples averaged before taking the rest-side quantile (~0.13 s at 30 fps; shorter than any rest dwell). */
+const SMOOTHING_SAMPLES = 4
+
+/** Horner evaluation of a polynomial, highest coefficient first. */
+function poly(k: readonly number[], x: number): number {
+    return k.reduce((acc, coef) => acc * x + coef, 0)
+}
+
+/** Standard-normal quantile for the few probabilities used here (Acklam's rational). */
+function normalQuantile(p: number): number {
+    // Good to 1e-9 for 0 < p < 1; only p ≈ 0.9 is used.
+    const a = [
+        -39.6968302866538, 220.946098424521, -275.928510446969,
+        138.357751867269, -30.6647980661472, 2.50662827745924,
+    ]
+    const b = [
+        -54.4760987982241, 161.585836858041, -155.698979859887,
+        66.8013118877197, -13.2806815528857,
+    ]
+    const c = [
+        -0.00778489400243029, -0.322396458041136, -2.40075827716184,
+        -2.54973253934373, 4.37466414146497, 2.93816398269878,
+    ]
+    const d = [
+        0.00778469570904146, 0.32246712907004, 2.445134137143, 3.75440866190742,
+    ]
+    const lo = 0.02425
+    if (p < lo) {
+        const q = Math.sqrt(-2 * Math.log(p))
+        return poly(c, q) / (poly(d, q) * q + 1)
+    }
+    if (p > 1 - lo) return -normalQuantile(1 - p)
+    const q = p - 0.5
+    const r = q * q
+    return (poly(a, r) * q) / (poly(b, r) * r + 1)
 }

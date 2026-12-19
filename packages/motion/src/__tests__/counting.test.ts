@@ -8,6 +8,7 @@ import {
     countingSpec,
 } from '../index'
 import { frame } from './helpers'
+import { SeededRandom } from '../testing/random'
 
 describe('HysteresisRepCounter', () => {
     it('counts a rep on return to rest (rest low) and ignores jitter in the dead band', () => {
@@ -219,5 +220,28 @@ describe('RepCountingSession', () => {
         s.calibrateBaseline(2.5)
         expect(s.isCalibrated).toBe(true)
         expect(s.ingest(frame(50)).value).toBeCloseTo(0)
+    })
+})
+
+describe('RestBaseline — trial #3, m8 residue', () => {
+    it('a noisy rest heals to the true rest level, not ~1.3 σ below it', () => {
+        const rng = new SeededRandom(11)
+        const sigma = 0.05
+        for (const [side, truth] of [
+            ['low', 0],
+            ['high', 0],
+        ] as const) {
+            const b = new RestBaseline(side, 0.05, {
+                mode: 'external',
+                healMinSpanMs: 3000,
+                healWindowMs: 4000,
+            })
+            b.calibrate(side === 'low' ? 0.5 : -0.5) // clearly wrong
+            for (let t = 0; t <= 4000; t += 33)
+                b.observe(truth + rng.gaussian(sigma), t)
+            expect(Math.abs((b.current as number) - truth)).toBeLessThan(
+                0.4 * sigma
+            )
+        }
     })
 })
