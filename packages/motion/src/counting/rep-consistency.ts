@@ -18,6 +18,21 @@ export interface RepConsistencyOptions {
      * sits at 70 % of the calibrated range; noise that starts a set barely crosses it.
      */
     readonly firstRepMinRangeShare: number
+    /**
+     * The two reps that open a session confirm each other only when the smaller of
+     * the pair reaches these shares of the larger: range, duration and time held beyond
+     * the far threshold (trial #5, M8).
+     */
+    readonly pairRangeShare: number
+    readonly pairDurationShare: number
+    readonly pairFarShare: number
+}
+
+/** What a rep is judged by: range of motion, duration and hold at the far side. */
+export interface RepShape {
+    readonly range: number
+    readonly durationMs: number
+    readonly farMs: number
 }
 
 export const REP_CONSISTENCY_DEFAULTS: RepConsistencyOptions = {
@@ -26,6 +41,9 @@ export const REP_CONSISTENCY_DEFAULTS: RepConsistencyOptions = {
     minDurationShare: 0.45,
     firstRepMinFactor: 1,
     firstRepMinRangeShare: 1.4,
+    pairRangeShare: 0.5,
+    pairDurationShare: 0.4,
+    pairFarShare: 0.15,
 }
 
 /**
@@ -72,6 +90,20 @@ export class RepConsistency {
         return null
     }
 
+    /**
+     * Whether `second` confirms `first` as the opening pair of a session: a person
+     * repeats a movement; sensor noise rarely produces two excursions of the same
+     * shape. Each must already have passed `evaluate`.
+     */
+    confirms(first: RepShape, second: RepShape): boolean {
+        const o = this.options
+        return (
+            share(first.range, second.range) >= o.pairRangeShare &&
+            share(first.durationMs, second.durationMs) >= o.pairDurationShare &&
+            share(first.farMs, second.farMs) >= o.pairFarShare
+        )
+    }
+
     accept(range: number, durationMs: number): void {
         this.ranges.push(range)
         this.durations.push(durationMs)
@@ -81,6 +113,12 @@ export class RepConsistency {
         this.ranges.length = 0
         this.durations.length = 0
     }
+}
+
+/** The smaller of two non-negative values as a share of the larger (1 when both are 0). */
+function share(a: number, b: number): number {
+    const hi = Math.max(a, b)
+    return hi > 0 ? Math.min(a, b) / hi : 1
 }
 
 function median(values: readonly number[]): number {

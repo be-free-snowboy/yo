@@ -447,7 +447,12 @@ describe('m8 — starter calibration matrix (box × torso × noise)', () => {
         }
     )
 
-    it('the low-box, noisy-camera set that used to miscount now falls back to taps', () => {
+    /**
+     * Trial #3 → #5: this set used to count wrong, then fell back to taps. Since trial #5
+     * the torso scale is smoothed over ~2 s instead of ~0.3 s, which takes most of the
+     * camera noise out of the hip height: the camera now counts the 15 reps exactly.
+     */
+    it('the low-box, noisy-camera set that used to miscount now counts exactly', () => {
         const model = new BodyModel(bodyWithTorso(0.52))
         const movement = new StepUp(0.1)
         const trial = new SyntheticPoseStream(movement, {
@@ -476,9 +481,47 @@ describe('m8 — starter calibration matrix (box × torso × noise)', () => {
             15,
             new CameraSetTracker(calibrated, 15)
         )
-        const unreliable = events.find((e) => e.type === 'unreliable')
-        expect(unreliable).toMatchObject({ reason: 'restNoise' })
-        expect(result.countedBy).toBe('manual')
+        expect(events.some((e) => e.type === 'unreliable')).toBe(false)
+        expect(result).toMatchObject({ achieved: 15, countedBy: 'camera' })
+    })
+
+    /**
+     * Trial #5, M8: rest noise is also judged by its tail (p99 of |level − median|)
+     * against the far threshold, on still windows only. A history window may hold
+     * movement, so its tail is not taken as rest noise.
+     */
+    it('falls back when the rest noise tail reaches the far threshold — judged on a still window only', () => {
+        const still = (
+            thresholds: { low: number; high: number },
+            margin: number
+        ) => {
+            const tracker = new CameraSetTracker(
+                { ...starter('step-up'), thresholds },
+                10,
+                { minFarTailMargin: margin }
+            )
+            const events: TrackerEvent[] = []
+            for (const f of new SyntheticPoseStream(new StepUp(0.2), {
+                seed: 5,
+                noise: 0.004,
+            })
+                .still(6000)
+                .frames())
+                events.push(...tracker.ingest(f))
+            return events.map((e) => e.type).filter((t) => t !== 'status')
+        }
+        // The ready pose comes at ~4.9 s: its window is judged.
+        expect(still({ low: 0.025, high: 0.05 }, 1)).toEqual([
+            'baseline',
+            'ready',
+        ])
+        expect(still({ low: 0.025, high: 0.05 }, 50)).toEqual([
+            'baseline',
+            'ready',
+            'unreliable',
+        ])
+        // Too narrow a band for a ready pose: only the history calibration, unjudged.
+        expect(still({ low: 0.02, high: 0.03 }, 50)).toEqual(['baseline'])
     })
 
     it(

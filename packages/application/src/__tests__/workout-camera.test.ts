@@ -70,6 +70,27 @@ describe('WorkoutSessionService — camera sets (P1: never touched)', () => {
         })
     })
 
+    it('the opening pair (trial #5, M8): the first rep waits for the second, then the count goes 0 → 2 and both are spoken', async () => {
+        const t = createTestApplication()
+        await seed(t.repos, [{ key: 'step-up', sets: 1, reps: 10 }])
+        const t0 = t.clock.now()
+        await t.app.workout.start({ cameraAvailable: true })
+        const frames = stepUps(2, t0, 1000)
+        const spoken = () =>
+            t.audio.played.filter((c) => c.key === 'rep').map((c) => c.text)
+        // Up to just after the first rep: nothing is counted or spoken yet.
+        const firstDone = t0 + 5000
+        t.clock.set(firstDone)
+        t.pose.emit(frames.filter((f) => f.timestampMs <= firstDone))
+        expect((await t.app.workout.tick()).unwrap().count).toBe(0)
+        expect(spoken()).toEqual([])
+        // The second rep confirms the first: both count at once.
+        t.clock.set(frames.at(-1)!.timestampMs)
+        t.pose.emit(frames.filter((f) => f.timestampMs > firstDone))
+        expect((await t.app.workout.tick()).unwrap().count).toBe(2)
+        expect(spoken()).toEqual(['하나', '둘'])
+    })
+
     it('falls back to tap counting when the camera stops delivering frames (10 Hz gate)', async () => {
         const t = createTestApplication()
         await seed(t.repos, [{ key: 'step-up', sets: 1, reps: 3 }])

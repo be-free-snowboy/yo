@@ -101,6 +101,22 @@ describe('SetActivityDetector', () => {
         ])
     })
 
+    it('measures the rest level spread: MAD σ for the bulk, p99 for the tail (trial #5, M8)', () => {
+        const d = new SetActivityDetector(0.2, 3)
+        expect(d.levelSpread(0, 2000)).toEqual({ sigma: 0, tail: 0 })
+        // 100 samples, ±0.01 alternating, three excursions to 0.08: the MAD does
+        // not see them, the 99th percentile does.
+        for (let i = 0; i < 100; i++) {
+            const out = i === 30 || i === 50 || i === 70
+            d.update(sample(i * 20, out ? 0.08 : i % 2 ? 0.01 : -0.01))
+        }
+        const spread = d.levelSpread(2000, 2000)
+        expect(spread.sigma).toBeCloseTo(1.4826 * 0.02, 6)
+        expect(spread.tail).toBeCloseTo(0.07)
+        // Only the window asked for counts.
+        expect(d.levelSpread(2000, 500).tail).toBeCloseTo(0.02)
+    })
+
     it('cancels the countdown when the user leaves rest or the frame', () => {
         const d = new SetActivityDetector(0.2, undefined)
         for (let t = 0; t <= 1000; t += 100) d.update(sample(t, 0.01))

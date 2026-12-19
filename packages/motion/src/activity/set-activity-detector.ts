@@ -44,8 +44,19 @@ export type ActivityEvent =
           readonly at: number
       }
 
-/** The window kept for `levelNoise` (rest noise is judged over up to 2 s). */
+/** The window kept for `levelSpread` (rest noise is judged over up to 2 s). */
 export const NOISE_WINDOW_MS = 2000
+
+/** Quantile of |level − median| taken as the rest noise's tail. */
+const TAIL_QUANTILE = 0.99
+
+/** Rest noise of the signal level (signal units). */
+export interface LevelSpread {
+    /** 1.4826 × MAD: the bulk of the noise, as a Gaussian σ. */
+    readonly sigma: number
+    /** 99th percentile of |level − median|: how far rest noise reaches. */
+    readonly tail: number
+}
 
 export interface ActivityOptions {
     readonly readyHoldMs: number
@@ -166,23 +177,34 @@ export class SetActivityDetector {
     }
 
     /**
-     * Spread of the signal level over the remembered window (up to `ms`): 1.4826 × MAD
-     * around the median. This is the noise that decides whether rest crosses a
-     * threshold. A first-difference estimate is far smaller on a smoothed signal
-     * (neighbouring samples move together), which made the rest-noise guard read a
-     * noisy camera as quiet (trial #4, M8).
+     * The level's spread over the remembered window (up to `ms`) around its median.
+     * `sigma` is 1.4826 × MAD: the bulk of the noise. A first-difference estimate is far
+     * smaller on a smoothed signal (neighbouring samples move together), which made the
+     * rest-noise guard read a noisy camera as quiet (trial #4, M8). `tail` is the 99th
+     * percentile of |level − median|: how far the noise reaches, which is what crosses a
+     * threshold. Height noise is not Gaussian (the torso length it is divided by
+     * wanders), and the sets that invented reps in trial #5 measured anywhere from 1.4
+     * to 4.6 σ: the bulk does not predict the excursions.
      */
-    levelNoise(now: number, ms: number): number {
+    levelSpread(now: number, ms: number): LevelSpread {
         const values = this.window
             .filter((s) => s.at >= now - ms)
             .map((s) => s.value)
-        if (values.length < 5) return 0
+        if (values.length < 5) return { sigma: 0, tail: 0 }
         const sorted = values.toSorted((a, b) => a - b)
         const mid = sorted[sorted.length >> 1] as number
         const deviations = values
             .map((v) => Math.abs(v - mid))
             .toSorted((a, b) => a - b)
-        return 1.4826 * (deviations[deviations.length >> 1] as number)
+        return {
+            sigma: 1.4826 * (deviations[deviations.length >> 1] as number),
+            tail: deviations[
+                Math.min(
+                    deviations.length - 1,
+                    Math.ceil(TAIL_QUANTILE * deviations.length) - 1
+                )
+            ] as number,
+        }
     }
 
     /** The most recent still window of at least `ms`: its median raw value and noise σ. */

@@ -14,6 +14,12 @@ export interface RepCandidate {
     readonly extreme: number
     /** Deepest rest value (rest level) before the excursion. */
     readonly restValue: number
+    /**
+     * Time the signal spent beyond the far threshold during the excursion (between
+     * consecutive samples that were both beyond it). A real rep dwells at the far end
+     * (the step-up stands on the box); a noise excursion crosses and comes back.
+     */
+    readonly farMs: number
 }
 
 /**
@@ -34,6 +40,8 @@ export class HysteresisRepCounter {
     private excursionRest = 0
     private extreme = 0
     private sawRest = false
+    private farMs = 0
+    private lastFarAt: number | undefined
 
     constructor(
         private readonly thresholds: RepThresholds,
@@ -47,6 +55,7 @@ export class HysteresisRepCounter {
     reset(): void {
         this.phase = 'unknown'
         this.lastRestAt = undefined
+        this.lastFarAt = undefined
         this.sawRest = false
     }
 
@@ -78,6 +87,7 @@ export class HysteresisRepCounter {
                       durationMs: timestampMs - (this.lastRestAt as number),
                       extreme: this.extreme,
                       restValue: this.excursionRest,
+                      farMs: this.farMs,
                   }
                 : null
             if (this.phase !== 'rest') this.restExtreme = value
@@ -86,6 +96,7 @@ export class HysteresisRepCounter {
                     ? Math.min(this.restExtreme, value)
                     : Math.max(this.restExtreme, value)
             this.phase = 'rest'
+            this.lastFarAt = undefined
             this.sawRest = true
             this.lastRestAt = timestampMs
             return candidate
@@ -94,8 +105,14 @@ export class HysteresisRepCounter {
             if (this.phase !== 'active') {
                 this.extreme = value
                 this.excursionRest = this.restExtreme
+                this.farMs = 0
+            } else if (this.lastFarAt !== undefined) {
+                this.farMs += timestampMs - this.lastFarAt
             }
             this.phase = 'active'
+            this.lastFarAt = timestampMs
+        } else {
+            this.lastFarAt = undefined
         }
         if (this.phase === 'active') {
             this.extreme =

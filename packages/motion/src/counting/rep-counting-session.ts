@@ -87,6 +87,21 @@ export interface RepCountingOptions {
     readonly consistency: Partial<RepConsistencyOptions>
     /** Missing pose data for this long switches the status to `outOfFrame`. */
     readonly outOfFrameMs: number
+    /**
+     * Hold the session's first camera rep until a second rep of the same shape follows
+     * within `repMs.max`; then both count (trial #5, M8). A lone excursion out of
+     * stillness is how camera noise invents a rep; a person repeats the movement.
+     */
+    readonly confirmFirstRep: boolean
+}
+
+/** A camera rep that passed the gate: what is counted, and what an opening pair compares. */
+interface CameraRep {
+    /** When it ended (the return to rest). */
+    readonly at: number
+    readonly durationMs: number
+    readonly range: number
+    readonly farMs: number
 }
 
 const DEFAULTS: RepCountingOptions = {
@@ -95,6 +110,7 @@ const DEFAULTS: RepCountingOptions = {
     baseline: {},
     consistency: {},
     outOfFrameMs: 500,
+    confirmFirstRep: true,
 }
 
 /** Collaborators, injectable for tests and alternative pose sources (DIP). */
@@ -129,7 +145,11 @@ export class RepCountingSession {
         tooSlow: 0,
         outOfFrame: 0,
         shallow: 0,
+        brief: 0,
+        unconfirmed: 0,
     }
+    /** The session's first rep, held until a second rep confirms it (trial #5, M8). */
+    private pending: CameraRep | undefined
     private readonly consistency: RepConsistency
     private status: TrackingStatus
     private lastVisibleAt: number | undefined
@@ -190,6 +210,7 @@ export class RepCountingSession {
             // A new rest level invalidates the filter state and any half excursion.
             this.filter.reset()
             this.counter.reset()
+            this.pending = undefined
         }
         if (this.status === 'calibrating') this.status = 'tracking'
     }
@@ -228,6 +249,7 @@ export class RepCountingSession {
                 if (change === 'healed') {
                     this.filter.reset()
                     this.counter.reset()
+                    this.pending = undefined
                 }
             }
             if (!this.baseline.isCalibrated) {
@@ -251,31 +273,41 @@ export class RepCountingSession {
 
         if (this.counter.currentPhase === 'rest' && candidate === null)
             this.longestGapInRep = 0
+        this.expirePending(t, events)
         if (candidate) {
-            const range = Math.abs(candidate.extreme - candidate.restValue)
+            const rep: CameraRep = {
+                at: t,
+                durationMs: candidate.durationMs,
+                range: Math.abs(candidate.extreme - candidate.restValue),
+                farMs: candidate.farMs,
+            }
+            const opening =
+                this.options.confirmFirstRep && this.cameraReps === 0
             const reason =
                 this.gate.evaluate(candidate, this.longestGapInRep) ??
-                this.consistency.evaluate(range, candidate.durationMs)
+                // The opening pair is judged in `open`.
+                (opening
+                    ? null
+                    : this.consistency.evaluate(rep.range, rep.durationMs))
             this.longestGapInRep = 0
-            if (reason) {
-                this.rejected[reason] += 1
-                events.push({ type: 'rejected', reason, at: t })
-            } else {
-                this.consistency.accept(range, candidate.durationMs)
-                this.count += 1
-                this.cameraReps += 1
-                this.rangeSum.total += range
-                this.rangeSum.n += 1
-                events.push({
-                    type: 'rep',
-                    count: this.count,
-                    at: t,
-                    durationMs: candidate.durationMs,
-                    range,
-                })
-            }
+            if (reason) this.reject(reason, t, events)
+            else if (opening) this.open(rep, events)
+            else this.countRep(rep, events)
         }
         return this.result(events, value, raw, smoothedRaw)
+    }
+
+    /**
+     * Forgets a first rep still waiting for confirmation (the set starts from the
+     * ready pose: nothing before it counts).
+     */
+    discardPending(): void {
+        this.pending = undefined
+    }
+
+    /** Whether a first rep is waiting for a second one to confirm it. */
+    get hasPendingRep(): boolean {
+        return this.pending !== undefined
     }
 
     /** Manual +/− from the big on-screen buttons; never goes below zero. */
@@ -318,13 +350,72 @@ export class RepCountingSession {
         return this.counter.isAtRest(value)
     }
 
+    /**
+     * The session's opening pair. The first rep must pass the first-rep checks and
+     * then waits; the next rep that passes the gate and has the same shape confirms
+     * it, and both count. A rep that does not confirm the waiting one replaces it if
+     * it passes the first-rep checks itself.
+     */
+    private open(rep: CameraRep, events: RepEvent[]): void {
+        const first = this.pending
+        if (first && this.consistency.confirms(first, rep)) {
+            this.pending = undefined
+            this.countRep(first, events)
+            this.countRep(rep, events)
+            return
+        }
+        if (first) {
+            this.pending = undefined
+            this.reject('unconfirmed', rep.at, events)
+        }
+        const reason = this.consistency.evaluate(rep.range, rep.durationMs)
+        if (reason) this.reject(reason, rep.at, events)
+        else this.pending = rep
+    }
+
+    /** A first rep that no second rep followed within `repMs.max` was noise. */
+    private expirePending(t: number, events: RepEvent[]): void {
+        if (this.pending && t - this.pending.at > this.spec.repMs.max) {
+            this.pending = undefined
+            this.reject('unconfirmed', t, events)
+        }
+    }
+
+    private reject(
+        reason: RejectionReason,
+        at: number,
+        events: RepEvent[]
+    ): void {
+        this.rejected[reason] += 1
+        events.push({ type: 'rejected', reason, at })
+    }
+
+    private countRep(rep: CameraRep, events: RepEvent[]): void {
+        this.consistency.accept(rep.range, rep.durationMs)
+        this.count += 1
+        this.cameraReps += 1
+        this.rangeSum.total += rep.range
+        this.rangeSum.n += 1
+        events.push({
+            type: 'rep',
+            count: this.count,
+            at: rep.at,
+            durationMs: rep.durationMs,
+            range: rep.range,
+        })
+    }
+
     /** Within the inner half of the rest band (between rest level and the near threshold). */
     private isSettled(value: number): boolean {
         const near =
             this.spec.restSide === 'low'
                 ? this.spec.thresholds.low
                 : this.spec.thresholds.high
-        return Math.abs(value) <= Math.abs(near) * 0.5
+        // Beyond rest (away from the far side) always counts as settled: a baseline
+        // that sits above the true rest is followed down instead of staying stuck.
+        return this.spec.restSide === 'low'
+            ? value <= Math.abs(near) * 0.5
+            : value >= -Math.abs(near) * 0.5
     }
 
     private trackGap(t: number): void {

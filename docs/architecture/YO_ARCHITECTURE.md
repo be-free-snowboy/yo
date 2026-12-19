@@ -186,8 +186,12 @@ HysteresisRepCounter (+ RepGate, VisibilityGate) → RepEvent`, with
   y down) plus `visibility`. Indices are named constants (`Landmark.LEFT_HIP = 23` …).
 - **Normalization.** Origin at the hip midpoint (23, 24); scale by torso length
   (shoulder midpoint 11/12 → hip midpoint); y flipped so "up" is positive. Removes
-  body size and camera distance. A frame is _usable_ only if every joint the signal
-  needs has `visibility ≥ 0.5`.
+  body size and camera distance. The torso length is a running mean over the first 50
+  frames, then an exponential average (0.02 a frame, ~2 s at 24 fps). Every height is
+  divided by it, so its noise is the height signal's noise: at 0.15 a noisy camera's
+  torso estimate made the hip "rise" for half a second at a time, far enough to cross
+  both thresholds of a low step (trial #5, M8). A frame is _usable_ only if every joint
+  the signal needs has `visibility ≥ 0.5`.
 - **Signals (strategy).** `AngleSignal` (angle at the middle of three joints, degrees),
   `HeightSignal` (vertical position of a joint or joint midpoint in torso units),
   `DistanceSignal` (distance between two joints in torso units). Side `'L' | 'R' | 'avg'`
@@ -229,45 +233,98 @@ HysteresisRepCounter (+ RepGate, VisibilityGate) → RepEvent`, with
   set stops when, after at least one rep, there is no rep progress and the signal stays
   in the rest region for `idleStopMs` (6 s; 2.5 s once the target was reached). Tap
   counting has no such evidence, so it alone stops at the target. A user who just starts moving starts the
-  set with the first rep; reps before the set starts never count. `CameraSetTracker`
-  composes counter, activity and the 10 Hz gate per set; the rate monitor is shared
-  across the sets of a workout so `fallback` persists, after which camera counting
-  freezes and reps come from taps (which are not corrections). The monitor is also
-  ticked on a timer, so a camera that delivers no frame at all is detected.
+  set with the first two reps (the opening pair, below); reps before the set starts
+  never count. `CameraSetTracker` composes counter, activity and the 10 Hz gate per
+  set; the rate monitor is shared across the sets of a workout so `fallback` persists,
+  after which camera counting freezes and reps come from taps (which are not
+  corrections). The monitor is also ticked on a timer, so a camera that delivers no
+  frame at all is detected.
 - **Rest-noise guard.** When the rest level is first known (ready pose, still window,
   or the baseline's own history), the tracker compares the distance from rest to the
   near threshold with the rest noise — the spread of the smoothed level (1.4826 × MAD
   over the still window, or 2 s of history), not a first-difference estimate, which
   understates the noise of a smoothed signal several times. Below 1.3 σ the set emits
   `unreliable` and falls back to tap counting with the same voice notice as the 10 Hz
-  gate (`countedBy: 'manual'`). The activity detector also reads values within 2.5 σ
-  of rest as rest, so a noisy rest cannot keep a set from stopping.
-- **No invented reps (trial #4, M8).** Noise on a low box can cross both thresholds.
-  Four measures keep such "reps" out: (1) `RepConsistency` — the first rep of a session
-  must last the template's whole `repMs.min` and overshoot the far threshold by 1.4×;
-  later reps are judged against the median of the reps accepted so far (shallower than
-  60 % or shorter than 45 % of it is rejected as `shallow` / `tooFast`, and reported, so
-  the user can add it with +1); (2) a calibrated starter keeps at least 60 % of the
-  starter's minimum rep duration; (3) the baseline heals only when the rest estimate is
-  off by the gap plus 3 σ of its own noise, and the estimate is re-centred on the median
-  of the samples near it (a height is a ratio to a noisy torso length, so its rest
-  cluster is skewed and a quantile sits below the centre); (4) the noise-aware rest
-  region above. The judge's matrix (8–15 cm boxes, σ 0.009–0.015, seeds 21–25, 6 s lead,
-  17 reps on 15 and 10 slow reps on 10) is a regression test that requires no set to
-  count more reps than were made. A rejected rep is not yet surfaced by the app (no cue,
-  no status), so the user is not told to add it with +1 (trial #5, P8).
-  **Open (trial #5, M8 re-trial): the camera can still count reps that were not made.**
-  Out of sample (seeds 41–53, boxes 8–25 cm, σ 0.006–0.015, seven scripts: the 6 s lead
-  above, a 3 s lead at 1.6 s a rep, no lead, 25 s of standing still, a pause mid-set, a
-  half step mid-set, slow reps; also 15 fps with 10 % dropped frames) 107 of 4 523
-  camera-counted sets counted more than were made (2.4 %), at σ 0.009–0.015 on boxes up
-  to 15 cm. The worst case is a user standing still: 31 of the idle sets counted 1–7
-  reps, the first noise excursion starting the set. A set that exactly met its target
-  is the common over-count (+1), which turns "met" into "beyond the target". Raising the
-  rest-noise margin does not separate these sets: the over-counting sets measured
-  1.4–4.6 σ, so the guard's noise estimate does not predict the excursions. This
-  violates §0's "never silently wrong" on low boxes with noisy cameras until a fix and
-  device validation (spec Phase 0) show otherwise.
+  gate (`countedBy: 'manual'`). On a still window (ready pose or still calibration)
+  the far threshold is also judged against the noise's tail, the p99 of
+  |level − median|: if the noise of a user standing still already reaches the far
+  side, the set falls back the same way (trial #5, M8). A window taken from history
+  may hold movement, so its tail is not judged. The activity detector also reads values
+  within 2.5 σ of rest as rest, so a noisy rest cannot keep a set from stopping.
+- **No invented reps (trials #4 and #5, M8).** Noise on a low box can cross both
+  thresholds. Missing a rep shows on screen and is fixed with +1; an invented rep is
+  silent, and since N1 it is evidence for a goal increase. So the camera prefers to
+  miss a rep, or to fall back to taps, over inventing one:
+    1. _Steady scale._ The torso-length smoothing above takes most of the noise out of
+       the hip height at its source.
+    2. _Hold at the far side._ A rep must stay beyond the far threshold for
+       0.3 × `repMs.min` (`RepGate`, else `brief`). A step-up stands on the box for about
+       a third of the rep; noise crosses the threshold and comes back within a few
+       frames. `repMs.min` is half the user's quickest trial rep (kept at least 60 % of
+       the starter's), so the hold follows the tempo the 5-rep trial showed. It is
+       derived rather than stored, so templates already on a phone get it without a
+       migration.
+    3. _Opening pair._ The first camera rep of a set waits until the next rep that
+       passes the gate has the same shape (the smaller of the two reaches 50 % of the
+       other's range, 40 % of its duration and 15 % of its hold) within `repMs.max`;
+       then both count at once. The count goes 0 → 2 and both are spoken ("하나", "둘"),
+       so the first cue comes one rep late. A lone rep is dropped (`unconfirmed`); so
+       is a rep still waiting when the set starts from the ready pose, and while a rep
+       waits no ready pose is taken. A set of a single rep is therefore never counted by
+       the camera.
+    4. `RepConsistency`: the first rep must last the template's whole `repMs.min` and
+       overshoot the far threshold by 1.4×; later reps are judged against the median of
+       the reps accepted so far (shallower than 60 % or shorter than 45 % of it is
+       `shallow` / `tooFast`).
+    5. The baseline heals only when the rest estimate is off by the gap plus 3 σ of its
+       own noise, re-centred on the median of the samples near it (a height is a ratio to
+       a noisy torso length, so its rest cluster is skewed). It follows the signal down
+       whenever it sits above the true rest, so a baseline taken while the scale was
+       still settling does not stay stuck above rest.
+    6. The noise-aware rest region and the rest-noise guard above.
+
+    A rejected rep is not yet surfaced by the app (no cue, no status), so the user is
+    not told to add it with +1 (trial #5, P8).
+
+    The trial #4 matrix (8–15 cm boxes, σ 0.009–0.015, seeds 21–25) stays a regression
+    test that requires no set to count more reps than were made.
+
+    **What the regression matrix measures (trial #5, M8).**
+    `m8-matrix-*.int.test.ts` runs the Chief Justice's matrix: a step-up starter
+    calibrated by a 5-rep trial, then one camera set per script (a 6 s lead and 17 reps
+    on 15; a 3 s lead and 12 quick reps on 12; no lead and 10 on 10; 25 s standing
+    still on 10; 8 reps, a 5 s pause, 7 reps on 15; 5 reps, a 3 s half step, 5 reps on
+    10; 12 slow reps on 10; each with an 8–12 s still tail) for every box (8–25 cm) ×
+    torso (0.45–0.58 m) × landmark noise (σ 0.006–0.015) × seed 41–53: 6 552 sets,
+    seeds 41–50 at 24 fps, 51–53 at 15 fps with 10 % of frames dropped. The scripts are
+    rebuilt from the judge's description; on the old code the rebuild gives the
+    judge's 4 523 camera-counted sets and 105 over-counts (the judge counted 107). The
+    test requires that no set counts more reps than were made, and that per seed at
+    least 75 % of camera-counted sets are exact and at least 75 % of calibrated sets
+    are counted by the camera. Results, before → after:
+    - over-counts: 105 → **0**; standing still for 25 s: 31 sets with 1–7 reps → none;
+    - exact: 4 075 → 4 826 of 4 523 → 5 136 camera-counted sets;
+    - under-counts: 343 → 310, of which the set with no still moment before the first
+      rep (it never counted exactly, before or after) 170 → 285; all others 173 → 25;
+      93 % of all under-counts miss one or two reps;
+    - tap fallback: 867 → 541 (526 of them the no-lead set); a refused trial (the app
+      asks for a new one): 1 162 → 875.
+
+    On seeds 61–70 (5 040 sets, not used for tuning): 0 over-counts, 195 under-counts
+    (160 in the no-lead set). At σ 0.018–0.022 (seeds 41–44): 0 over-counts; most
+    trials are refused. In these matrices the tail guard never fired (a noisy camera
+    rarely gives a still window), and the hold alone removes every over-count once the
+    scale is steady; the opening pair is the second line, which on its own keeps a user
+    standing still at zero.
+
+    What this does not show: all of it is synthetic. The landmark noise is white per
+    frame, with occlusions and dropped frames; real pose noise is correlated in time and
+    its excursions may be longer. The hold and the pair assume only that noise neither
+    holds the far side nor repeats a rep's shape, but their margins were tuned on this
+    simulation. "Never silently wrong" on low boxes and noisy cameras holds in this
+    matrix; it needs device validation (spec Phase 0) before it can be claimed for
+    phones.
+
 - **Enrollment.** From a reference clip: extract and normalize frames, compute every
   candidate signal, score each by periodicity (normalized autocorrelation peak in the
   plausible rep-period band) × amplitude (robust p95 − p5 relative to the signal's

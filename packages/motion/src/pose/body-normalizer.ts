@@ -27,14 +27,21 @@ export interface NormalizedPose {
 }
 
 export interface BodyNormalizerOptions {
-    /** Smoothing of the torso scale between frames (0 = frozen, 1 = no smoothing). */
+    /**
+     * Smoothing of the torso scale between frames (0 = frozen, 1 = no smoothing); the
+     * first `1 / scaleSmoothing` frames are averaged evenly. Every height is divided by
+     * this scale, so its noise is the height signal's: at 0.15 a noisy camera's torso
+     * estimate made the hip "rise" for half a second at a time, enough to cross both
+     * thresholds of a low step (trial #5, M8). At 0.02 (about 2 s at 24 fps) the scale
+     * still follows a user who steps closer, and the noise it adds is a fraction.
+     */
     readonly scaleSmoothing: number
     /** Torso length below this (image-height units) means the body is too small / absent. */
     readonly minTorsoLength: number
 }
 
 const DEFAULTS: BodyNormalizerOptions = {
-    scaleSmoothing: 0.15,
+    scaleSmoothing: 0.02,
     minTorsoLength: 0.05,
 }
 
@@ -44,6 +51,7 @@ const DEFAULTS: BodyNormalizerOptions = {
  */
 export class BodyNormalizer {
     private scale: number | undefined
+    private scaleSamples = 0
     private readonly options: BodyNormalizerOptions
 
     constructor(options: Partial<BodyNormalizerOptions> = {}) {
@@ -52,6 +60,7 @@ export class BodyNormalizer {
 
     reset(): void {
         this.scale = undefined
+        this.scaleSamples = 0
     }
 
     /** Returns `null` when the torso anchors are missing or the body is too small. */
@@ -82,11 +91,16 @@ export class BodyNormalizer {
         if (!(torso >= this.options.minTorsoLength) || !Number.isFinite(torso))
             return null
 
+        this.scaleSamples += 1
+        // A running mean until enough frames are in, then an exponential average.
+        const rate = Math.max(
+            this.options.scaleSmoothing,
+            1 / this.scaleSamples
+        )
         this.scale =
             this.scale === undefined
                 ? torso
-                : this.scale +
-                  this.options.scaleSmoothing * (torso - this.scale)
+                : this.scale + rate * (torso - this.scale)
         const s = this.scale
         const points = new Float32Array(LANDMARK_COUNT * 3)
         const visibility = new Float32Array(LANDMARK_COUNT)
