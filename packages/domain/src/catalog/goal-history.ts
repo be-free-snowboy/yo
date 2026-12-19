@@ -1,0 +1,54 @@
+import type { ExerciseId } from '../shared/ids'
+import type { LocalDate } from '../shared/local-date'
+import { InvariantViolation } from '../shared/errors'
+import type { SetPiece } from './set-piece'
+
+/**
+ * Every version of one exercise's goal in effect order. Answers "what was the goal on
+ * date X" and "when and why did it change" for reports.
+ */
+export class GoalHistory {
+    private readonly versions: readonly SetPiece[]
+
+    constructor(
+        readonly exerciseId: ExerciseId,
+        versions: readonly SetPiece[]
+    ) {
+        for (const v of versions) {
+            if (v.exerciseId !== exerciseId)
+                throw new InvariantViolation('GoalHistory mixes exercises')
+        }
+        // Stable sort by validFrom; later entries with the same date supersede earlier ones.
+        this.versions = Object.freeze(
+            [...versions].toSorted((a, b) => a.validFrom.compare(b.validFrom))
+        )
+    }
+
+    all(): readonly SetPiece[] {
+        return this.versions
+    }
+
+    currentAt(date: LocalDate): SetPiece | undefined {
+        let current: SetPiece | undefined
+        for (const v of this.versions) {
+            if (v.validFrom.isAfter(date)) break
+            current = v
+        }
+        return current
+    }
+
+    latest(): SetPiece | undefined {
+        return this.versions.at(-1)
+    }
+
+    append(next: SetPiece): GoalHistory {
+        return new GoalHistory(this.exerciseId, [...this.versions, next])
+    }
+
+    /** Versions that took effect within [start, end], excluding the very first goal. */
+    changesBetween(start: LocalDate, end: LocalDate): SetPiece[] {
+        return this.versions
+            .slice(1)
+            .filter((v) => v.validFrom.isWithin(start, end))
+    }
+}

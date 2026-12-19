@@ -21,7 +21,7 @@ describe('ids', () => {
         expect(parseId('ex-1').ok).toBe(true)
         expect(parseId('').ok).toBe(false)
         expect(parseId('has space').ok).toBe(false)
-        expect(() => asId('bad id')).toThrow()
+        expect(() => asId('bad id')).toThrow(/Invalid id/)
     })
 
     it('generates deterministic sequential ids', () => {

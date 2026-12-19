@@ -15,15 +15,7 @@ export class DomainError extends Error {
 }
 
 /** A value object or entity rejected its input. */
-export class ValidationError extends DomainError {
-    constructor(
-        code: string,
-        message: string,
-        details?: Readonly<Record<string, unknown>>
-    ) {
-        super(code, message, details)
-    }
-}
+export class ValidationError extends DomainError {}
 
 /** Thrown (not returned) when a precondition that callers must guarantee is broken. */
 export class InvariantViolation extends Error {
