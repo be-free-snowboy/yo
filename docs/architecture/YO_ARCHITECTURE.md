@@ -96,6 +96,9 @@ Rules (checked by `scripts/check-architecture.mjs` in CI):
 4. Platform adapters live only in `app/mobile/src/adapters` (device),
    `packages/persistence` (SQL) and `packages/pose-native` (camera and pose model; its
    `src/core` stays platform-free). Everything else is testable in plain Node.
+5. The headless journeys in `e2e/` (§12) may use every package and its `testing`
+   helpers except the apps, `@yo/ui` and `@yo/pose-native`, and nothing from React
+   Native or Expo.
 
 ### 1.2 Design principles in code
 
