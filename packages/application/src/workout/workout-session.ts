@@ -496,19 +496,54 @@ export class WorkoutSessionService {
         // the countdown may have ended since the last command).
         const before = runner.advance(at)
         const phase = runner.phase
-        if (phase.kind !== 'work' || !sameCursor(phase.cursor, progress.cursor))
-            return { journal, events: before }
         const outcome = SetProgresses.outcome(progress)
-        const done = runner.completeSet(outcome, at)
-        if (!done.ok) return { journal, events: before }
-        return {
-            journal: WorkoutJournals.append(journal, {
-                type: 'completeSet',
-                at,
-                outcome,
-            }),
-            events: [...before, ...done.value],
+        if (
+            phase.kind === 'work' &&
+            sameCursor(phase.cursor, progress.cursor)
+        ) {
+            const done = runner.completeSet(outcome, at)
+            if (!done.ok) return { journal, events: before }
+            return {
+                journal: WorkoutJournals.append(journal, {
+                    type: 'completeSet',
+                    at,
+                    outcome,
+                }),
+                events: [...before, ...done.value],
+            }
         }
+        // Killed while that set was paused (trial #4, A1): its reps are kept the same
+        // way — the set ends with them at the pause, and the workout stays paused (in
+        // the rest that follows) until the user resumes.
+        if (
+            phase.kind === 'paused' &&
+            phase.previous.kind === 'work' &&
+            sameCursor(phase.previous.cursor, progress.cursor)
+        ) {
+            const resumed = runner.resume(at)
+            const done = resumed.ok ? runner.completeSet(outcome, at) : resumed
+            if (!resumed.ok || !done.ok) return { journal, events: before }
+            const next = runner.phase.kind
+            const paused =
+                next === 'prepare' || next === 'work' || next === 'rest'
+                    ? runner.pause(at)
+                    : undefined
+            const commands: JournalCommand[] = [
+                { type: 'resume', at },
+                { type: 'completeSet', at, outcome },
+                ...(paused?.ok ? [{ type: 'pause' as const, at }] : []),
+            ]
+            return {
+                journal: commands.reduce(WorkoutJournals.append, journal),
+                events: [
+                    ...before,
+                    ...resumed.value,
+                    ...done.value,
+                    ...(paused?.ok ? paused.value : []),
+                ],
+            }
+        }
+        return { journal, events: before }
     }
 
     private activate(input: {
@@ -958,10 +993,19 @@ export class WorkoutSessionService {
         for (const listener of this.listeners) listener({ type: 'view', view })
     }
 
-    /** Saves the count of the set in progress (fire-and-forget; one row). */
+    /**
+     * Saves the count of the set in progress (fire-and-forget; one row). A count
+     * corrected back to zero clears the row, so a restart never logs a rep that the
+     * user took back (trial #4, B1).
+     */
     private checkpoint(a: Active, now: number): void {
         const progress = this.progressOf(a, now)
-        if (!progress) return
+        if (!progress) {
+            this.background(
+                this.deps.repos.settings.delete(SettingKeys.setProgress)
+            )
+            return
+        }
         this.background(
             this.deps.repos.settings.set(
                 SettingKeys.setProgress,
