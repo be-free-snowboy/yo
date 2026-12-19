@@ -268,9 +268,15 @@ function TodayContent({
                     title={
                         model.painPaused
                             ? ko.today.painRestDay
-                            : ko.today.restDay
+                            : model.waitingForReview
+                              ? ko.today.reviewFirst
+                              : ko.today.restDay
                     }
-                    message={ko.today.restDayMessage}
+                    message={
+                        model.waitingForReview && !model.painPaused
+                            ? ko.today.reviewFirstMessage
+                            : ko.today.restDayMessage
+                    }
                     icon="figure"
                 />
             )}

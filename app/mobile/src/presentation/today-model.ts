@@ -24,6 +24,11 @@ export interface TodayModel {
     readonly minimumLabel?: string
     readonly trainedToday: boolean
     readonly reviewDue: boolean
+    /**
+     * No plan covers today because last week's review is still waiting: today is not a
+     * rest day, the week starts with the review (final trial, F3).
+     */
+    readonly waitingForReview: boolean
     readonly morningPainSessionId?: string
     /** Today's finished workout whose summary is still unanswered (trial #5, P12). */
     readonly summary?: { readonly sessionId: string; readonly detail: string }
@@ -85,6 +90,7 @@ export function toTodayModel(overview: TodayOverview): TodayModel {
             : {}),
         trainedToday: overview.trainedToday,
         reviewDue: overview.reviewDue,
+        waitingForReview: overview.reviewDue && overview.planId === undefined,
         ...(morning !== undefined ? { morningPainSessionId: morning } : {}),
         ...(overview.summaryDue
             ? {
