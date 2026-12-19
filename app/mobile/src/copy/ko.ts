@@ -277,6 +277,8 @@ export const ko = {
         schedule: '일정 제안',
         takeSchedule: '이렇게 바꾸기',
         noChange: '유지',
+        changed: '변경',
+        removedBadge: '제외',
         removed: '다음 주에서 빠져요',
         back: '다시 시작',
         restart: '다시 시작하는 주',

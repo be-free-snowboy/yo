@@ -1,6 +1,11 @@
 import { seed } from '@yo/application/testing'
 import { Slot } from 'expo-router'
-import { fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library'
+import {
+    fireEvent,
+    renderRouter,
+    screen,
+    waitFor,
+} from 'expo-router/testing-library'
 import { createTestContainer, providersFor } from '../../testing/test-container'
 import { ReadinessScreen } from '../readiness/ReadinessScreen'
 import { TodayScreen } from '../today/TodayScreen'
@@ -18,8 +23,13 @@ const routes = {
 describe('타이머 운동: 오늘 → 컨디션 체크 → 실행 → 요약', () => {
     it('runs a timed workout hands-free and records the summary with the pain light', async () => {
         const t = createTestContainer()
-        await seed(t.repos, [{ key: 'plank', sets: 2, seconds: 20, restSec: 15 }])
-        await renderRouter(routes, { initialUrl: '/today', wrapper: providersFor(t) })
+        await seed(t.repos, [
+            { key: 'plank', sets: 2, seconds: 20, restSec: 15 },
+        ])
+        await renderRouter(routes, {
+            initialUrl: '/today',
+            wrapper: providersFor(t),
+        })
 
         expect(await screen.findByText('플랭크')).toBeTruthy()
         expect(screen.getByText('2세트 × 20초')).toBeTruthy()
@@ -49,23 +59,34 @@ describe('타이머 운동: 오늘 → 컨디션 체크 → 실행 → 요약', 
 
         // The phone lies on the floor: the whole workout elapses on the wall clock.
         t.clock.advance(3_000 + 20_000 + 15_000 + 20_000 + 1_000)
-        await waitFor(() => expect(screen.getByTestId('summary.screen')).toBeTruthy(), {
-            timeout: 3000,
-        })
+        await waitFor(
+            () => expect(screen.getByTestId('summary.screen')).toBeTruthy(),
+            {
+                timeout: 3000,
+            }
+        )
         expect(screen.getByText('오늘 운동 끝')).toBeTruthy()
         expect(screen.getByText('목표 2개 중 2개 완료')).toBeTruthy()
 
         await fireEvent.press(screen.getByTestId('summary.save'))
         expect(await screen.findByText('초록 · 계속')).toBeTruthy()
-        const [session] = await t.repos.sessions.between(t.clock.today(), t.clock.today())
+        const [session] = await t.repos.sessions.between(
+            t.clock.today(),
+            t.clock.today()
+        )
         expect(session?.setLogs).toHaveLength(2)
-        expect(session?.setLogs.every((l) => l.countedBy === 'timer')).toBe(true)
+        expect(session?.setLogs.every((l) => l.countedBy === 'timer')).toBe(
+            true
+        )
         expect(session?.light).toBe('green')
         expect(session?.rpe).toBe(6)
         expect(session?.readiness).toEqual({ sleep: 1, fatigue: 1, pain: 0 })
 
         await fireEvent.press(screen.getByTestId('pain.done'))
         expect(await screen.findByText('오늘 운동을 마쳤어요')).toBeTruthy()
-        expect(t.haptics.events).toContainEqual({ kind: 'notify', type: 'success' })
+        expect(t.haptics.events).toContainEqual({
+            kind: 'notify',
+            type: 'success',
+        })
     })
 })
