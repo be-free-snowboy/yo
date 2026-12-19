@@ -233,7 +233,12 @@ export class PrepareWeeklyReview implements UseCase<
             ...(layoutDays ? { layoutDays } : {}),
         }
         if (review.restart) {
-            const restart = this.restartWeek(profile, review, context)
+            const restart = this.restartWeek(
+                profile,
+                review,
+                context,
+                await this.archivedLibraryExercises()
+            )
             if (!restart.ok) return Result.err(restart.error)
             return Result.ok({
                 ...base,
@@ -318,10 +323,27 @@ export class PrepareWeeklyReview implements UseCase<
         )
     }
 
+    /**
+     * Library exercises the user archived (stored, but not in the active list). A restart
+     * week must not bring them back (trial #4, E3): the user put them away, and as a
+     * "new" exercise their first goal would clash with the history they already have.
+     */
+    private async archivedLibraryExercises(): Promise<Set<ExerciseId>> {
+        const { exercises } = this.deps.repos
+        const active = new Set((await exercises.list()).map((e) => e.id))
+        const out = new Set<ExerciseId>()
+        for (const entry of new ExerciseLibrary().all()) {
+            const id = libraryExerciseId(entry.key)
+            if (!active.has(id) && (await exercises.get(id))) out.add(id)
+        }
+        return out
+    }
+
     private restartWeek(
         profile: UserProfile,
         review: WeeklyReview,
-        context: ReviewContext
+        context: ReviewContext,
+        archived: ReadonlySet<ExerciseId>
     ): Result<
         Pick<
             ReviewProposal,
@@ -332,9 +354,10 @@ export class PrepareWeeklyReview implements UseCase<
         const { ids } = this.deps
         const excluded = new Set(review.restart?.excluded ?? [])
         const library = new ExerciseLibrary(
-            new ExerciseLibrary()
-                .all()
-                .filter((e) => !excluded.has(libraryExerciseId(e.key)))
+            new ExerciseLibrary().all().filter((e) => {
+                const id = libraryExerciseId(e.key)
+                return !excluded.has(id) && !archived.has(id)
+            })
         )
         const week = new FirstWeekPlanner(library).plan(
             profile,

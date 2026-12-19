@@ -188,6 +188,16 @@ export class InMemoryRepositories implements Repositories {
                     JSON.stringify(piece.toProps())
             )
                 throw new Error(`Goal version ${piece.id} is immutable`)
+            // Like SQLite's UNIQUE (exercise_id, revision) (trial #4, E2).
+            for (const other of this.tables.setPieces.values())
+                if (
+                    other.id !== piece.id &&
+                    other.exerciseId === piece.exerciseId &&
+                    other.revision === piece.revision
+                )
+                    throw new Error(
+                        `UNIQUE constraint failed: set_pieces.exercise_id, set_pieces.revision (${piece.id})`
+                    )
             this.tables.setPieces.set(piece.id, piece)
         },
     }

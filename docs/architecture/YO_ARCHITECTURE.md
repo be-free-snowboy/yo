@@ -519,8 +519,11 @@ stable codes (`app.not_onboarded`, `workout.nothing_today`, `review.stale`, …)
   activated, reviewed plan archived — one transaction) or `KeepCurrentGoals` (same
   layout and goals; a pain-removed exercise stays out). Editing during the review is
   `EditGoal` with `effectiveFrom` = next week's start, then preparing again (the rule
-  engine keeps a user's own edit except against pain). A backup is offered after
-  acceptance. `ApplyScheduleSuggestion` lays the proposal on the suggested fewer days
+  engine keeps a user's own edit except against pain). A proposal whose goal histories
+  changed after it was prepared (such an edit, a removed template) is refused as
+  `review.stale` instead of storing a second version with the same revision (trial #4,
+  E2). A restart week never brings back an exercise the user archived (E3). A backup is
+  offered after acceptance. `ApplyScheduleSuggestion` lays the proposal on the suggested fewer days
   (still unsaved). After a partial week (onboarding or a comeback mid-week) or when the
   planned days are no longer available, next week is laid on the steady days, and
   `KeepCurrentGoals` uses the same days.

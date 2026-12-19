@@ -79,6 +79,35 @@ async function decide(
 }
 
 /**
+ * Trial #4, E2: the proposal's goal versions were numbered against the histories as
+ * they were when it was prepared. If anything wrote a version since (an `EditGoal` for
+ * next week during the review, a removed motion template), storing them would give one
+ * exercise two versions with the same revision — every later read of that history
+ * fails and the app cannot show today or start a workout. Such a proposal is stale: the
+ * review must be prepared again (which also keeps the user's own edit).
+ */
+async function goalsChangedSince(
+    repos: Pick<Repositories, 'setPieces'>,
+    goals: readonly SetPiece[]
+): Promise<ApplicationError | undefined> {
+    const first = new Map<ExerciseId, number>()
+    for (const goal of goals)
+        first.set(
+            goal.exerciseId,
+            Math.min(first.get(goal.exerciseId) ?? goal.revision, goal.revision)
+        )
+    for (const [exerciseId, revision] of first) {
+        const history = await repos.setPieces.historyFor(exerciseId)
+        if (history.nextRevision() !== revision)
+            return new ApplicationError(
+                'review.stale',
+                'Goals changed since this review was prepared; prepare it again'
+            )
+    }
+    return undefined
+}
+
+/**
  * Accepts the proposal: new goal versions, any restart-week exercises and templates,
  * next week's plan activated and the reviewed week archived — one transaction, so a
  * crash can never leave half a week (invariants 4 and 5).
@@ -92,6 +121,8 @@ export class AcceptWeeklyReview implements UseCase<
     execute(proposal: ReviewProposal): Outcome<ReviewDecision> {
         return transact<ReviewDecision>(this.deps.uow, (repos) =>
             decide(repos, proposal, async () => {
+                const stale = await goalsChangedSince(repos, proposal.newGoals)
+                if (stale) return Result.err(stale)
                 for (const exercise of proposal.newExercises)
                     await repos.exercises.save(exercise)
                 for (const template of proposal.newTemplates)
