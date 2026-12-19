@@ -271,9 +271,12 @@ items: exercise, set piece, mode `camera | timer`). Phases:
   `advance(now)` computes the state from timestamps and returns the ordered events that
   happened since the last call — including whole sets that elapsed while the app was
   suspended, which are logged automatically (invariant 6).
-- **Camera mode.** The work phase ends when the counter reaches the target, when
-  `SetActivityDetector` reports idle, or on manual `completeSet()`. `adjust(±1)` records
-  corrections.
+- **Camera mode.** The work phase ends when `SetActivityDetector` reports idle (reps
+  past the target keep counting; see §3) or on manual `completeSet()`. `adjust(±1)`
+  records corrections.
+- **Pause.** A pause shifts every deadline, never the logged start: the work phase keeps
+  its real `startedAt` and accumulates `pausedMs`, which elapsed work (skip), progress
+  and the half-way cue subtract (trial #3, N7).
 - **Timer mode.** The work phase ends at its deadline. Long-press anywhere toggles
   pause; double long-press skips (UI concern, engine exposes `pause/resume/skip`).
 - **Voice cues.** `VoiceCuePlanner` turns runner events into `VoiceCue`s: set start
@@ -316,7 +319,11 @@ items: exercise, set piece, mode `camera | timer`). Phases:
   equipment first, so a step-box owner gets step-ups), beginner targets, 2–3 training
   days for beginners (ACSM), balanced coverage (stepping, legs, hips, core, push). The
   first plan starts on the onboarding day (or next week if no available day is left),
-  so the first review never counts days before the user arrived.
+  so the first review never counts days before the user arrived. Such a partial week
+  is not the schedule: its review lays next week out on the steady training days
+  (`ReviewInput.layoutDays`, every exercise on each day, no "fewer days" suggestion),
+  as does a week planned on days the user no longer has (trial #3, N4). The onboarding
+  day is kept as a setting to tell a partial week apart.
 - **Action plans (P1).** `ActionPlanSchedule` yields upcoming local reminder instants
   for "weekday + time + place"; the application converts them through the
   `LocalTimeResolver` port with the profile's time zone (DST-safe in the adapter).
@@ -348,8 +355,10 @@ are derived from the goal versions themselves (`GoalTrend`; a return from a reco
 week is not an increase). New versions are made only through `GoalHistory.revise`, which
 stamps the history's next revision. A user's own edit for next week is kept, except that
 red always wins and yellow holds an edit that adds volume. A reps goal whose template
-was removed is converted to a timed goal (`GoalHistory.convertToTimed`). The composer
-never throws.
+was removed is converted to a timed goal (`GoalHistory.convertToTimed`). A goal so
+small that one unit (+1 s, +1 rep) exceeds a weekly cap grows by that unit only after
+standing long enough for the average to stay within the cap (5 s: +1 s every 2 weeks;
+trial #3, N8). The composer never throws.
 
 All thresholds live in one `ProgressionPolicy` value (settings-editable). Trends use a
 **Theil–Sen** estimator over the last 6 weekly volumes; `PlateauDetector` flags the
