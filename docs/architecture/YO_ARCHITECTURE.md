@@ -78,7 +78,7 @@ Cross-cutting invariants (non-negotiable, enforced by types and tests):
 | `@yo/domain`      | `packages/domain`      | Shared kernel (`Result`, errors, ids, `LocalDate`, `Weekday`), value objects, entities and their invariants, exercise library.                                                                                                                                                                                                      | nothing                   |
 | `@yo/motion`      | `packages/motion`      | Pose landmark model, normalization, signals, One Euro filter, hysteresis rep counter, rep gates, inference-rate gate, set activity detection, motion enrollment and trial. Test fixtures (`@yo/motion/testing`) generate synthetic BlazePose streams.                                                                               | domain                    |
 | `@yo/coach`       | `packages/coach`       | Workout runner (wall-clock state machine), voice cue planning and the Korean cue catalogue, lock-screen projection, readiness, pain traffic light, minimum session, first-week planner, action-plan schedule, weekly progression rules, trend (Theil–Sen) and plateau, rings, calendar, records, muscle balance, feedback composer. | domain                    |
-| `@yo/ai`          | `packages/ai`          | Planning context (aggregates only), prompt and JSON schema, response validation and sanitization against the rule engine, provider clients (Anthropic, OpenAI, Gemini, OpenRouter) over an `HttpClient` port, OpenRouter OAuth PKCE.                                                                                                | domain, coach             |
+| `@yo/ai`          | `packages/ai`          | Planning context (aggregates only), prompt and JSON schema, response validation and sanitization against the rule engine, provider clients (Anthropic via its SDK; OpenAI, Gemini, OpenRouter over an `HttpClient` port), OpenRouter OAuth PKCE.                                                                                    | domain, coach             |
 | `@yo/application` | `packages/application` | Use cases and the ports they need (repositories, clock, id generation, audio, notifications, live activity, keep-awake, secret store, backup files, LLM factory, logger). The only place where domain services are orchestrated with side effects.                                                                                  | domain, motion, coach, ai |
 | `@yo/persistence` | `packages/persistence` | `SqlDatabase` port, migration runner, schema, repository implementations of the application ports, backup export/import with versioned migration. Runs on `node:sqlite` in tests and `expo-sqlite` on device.                                                                                                                       | domain, application       |
 | `@yo/ui`          | `packages/ui`          | React Native design system modeled on Apple Fitness: tokens (colour, type, spacing, motion), activity rings, circular timer, big numerals, cards, buttons, segmented controls, steppers, list rows, haptics-aware pressables. No business logic.                                                                                    | react-native peers only   |
@@ -342,20 +342,52 @@ used in the MVP (insufficient single-user data; see spec).
 
 ## 8. AI planning (`@yo/ai`)
 
-Optional. The rule engine always produces a complete plan without AI.
+Optional. The rule engine always produces a complete plan and template feedback without
+AI. The model may only (a) place the rule engine's exercises on the user's available
+days and (b) word the change reasons and the three feedback sentences.
 
-1. `PlanningContextBuilder` → JSON: exercises + muscles, 4-week adherence, RPE, **pain
-   light colour only**, available days, goal, rule-engine targets. No video, no
-   skeleton, no raw pain, no names.
-2. Provider returns JSON conforming to `AI_PLAN_SCHEMA` (day placement, one reason per
-   change, weekly feedback).
-3. `AiPlanSanitizer` rejects/clips unknown exercises, red-light exercises, targets
-   above the rule engine, days outside availability; violations are reported.
-4. The user sees the diff and accepts; nothing changes before acceptance.
+1. `PlanningContextBuilder` → JSON built field by field from an allow-list: exercises
+   as opaque refs (`"e1"`) with Korean name, modality and muscle groups, the rule
+   engine's next-week target (sets + reps/seconds) and days, last-4-weeks adherence,
+   session RPE, **pain light colour only**, available weekdays, goal. No names, time
+   zone, raw pain, video, skeleton, stored ids or free text. The ref ↔ id table stays
+   on the device.
+2. Provider returns JSON conforming to `AI_PLAN_SCHEMA`: `days[{weekday, exercises}]`,
+   `changes[{ref, reason}]`, `weeklyFeedback{result, strength, change}`. The schema has
+   no numeric field and uses only keywords every provider accepts (closed objects,
+   every property required).
+3. `AiPlanSanitizer` drops unknown refs, red-light exercises, days outside
+   availability, duplicate placements and placements beyond the rule engine's day count
+   (more days would raise weekly volume); re-places rule-engine exercises the answer left
+   out on the rule engine's own days; ignores any extra field (so a model can never set a
+   number); strips control characters, URLs and markup and bounds text length. Every
+   correction is a reported violation. The result is a `proposed` `WeekPlan` over the
+   rule engine's own SetPiece ids. A red-light exercise is never scheduled, even if the
+   rule plan kept it.
+4. `AiPlanningService` runs context → `LlmClient.complete` → sanitizer and never throws:
+   any failure (no key, network, refusal, unusable answer, a bug) returns the rule-engine
+   plan and template feedback with `source: 'rules'` and the reason.
+5. The user sees the diff and accepts; nothing changes before acceptance.
 
-Providers: Anthropic, OpenAI, Gemini (API key) and OpenRouter (OAuth PKCE, no key
-copying). All implement `LlmClient` over an `HttpClient` port with timeouts and
-bounded, jittered retries on 429/5xx. Keys are read from `SecretStore` at call time.
+Providers implement `LlmClient` (`auth | rate_limited | refused | invalid_response |
+network | timeout | unavailable`; error messages are fixed strings, never the key).
+Keys are read from `SecretStore` at call time.
+
+- **Anthropic** uses the official `@anthropic-ai/sdk` with the platform `fetch` injected
+  (ADR 0009): beta Messages with server-side refusal fallback (`fallbacks: "default"`),
+  `output_config` effort `medium` and a JSON-schema format; default model
+  `claude-opus-5-5`; retries are the SDK's own.
+- **OpenAI** (Responses API, `store: false`), **Gemini** (`generateContent`) and
+  **OpenRouter** (Chat Completions, `require_parameters`, `data_collection: deny`) run
+  over the `HttpClient` port with `RetryPolicy`: at most 3 attempts, exponential backoff
+  with full jitter, `Retry-After` honoured, only 408/429/5xx/network/timeout retried. Their
+  model id is configuration with no default.
+- **OpenRouter sign-in** is OAuth PKCE (S256): verifier from `RandomSource`, challenge via
+  the `Sha256` port + base64url; verifier and `state` wait in `SecretStore`; the key from
+  the code exchange is stored there.
+
+All of time, randomness, sleeping, hashing, HTTP and secrets enter through ports
+(`Clock`, `RandomSource`, `Sleeper`, `Sha256`, `HttpClient`, `SecretStore`).
 
 ## 9. Persistence (`@yo/persistence`)
 
