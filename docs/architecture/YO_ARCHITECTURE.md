@@ -235,8 +235,11 @@ HysteresisRepCounter (+ RepGate, VisibilityGate) → RepEvent`, with
   proposes the next-best signal, then a different view, then a new recording.
   The raw clip is discarded; only normalized frames are kept. Starter templates (no
   clip) are personalized by `StarterCalibrator` from the 5-rep trial itself — same
-  signal, thresholds at 30 / 70 % of the user's own range — so any step height or body
-  size works without a recording. Enrollment rejects still / noise clips: the range
+  signal, thresholds at 30 / 70 % of the user's own range, narrowed by the noise
+  measured while the user stands at rest — so any step height or body size works
+  without a recording. An uncalibrated starter (`MotionTemplate.isStarter()`) never
+  counts a workout: the app runs the trial first and stores its result as the next
+  template version. Enrollment rejects still / noise clips: the range
   must exceed 5 × the measured noise and autocorrelation peaks are limited to half the
   clip.
 - **Accuracy budget.** Synthetic step-up streams with noise, jitter, tempo variation and
@@ -269,9 +272,11 @@ items: exercise, set piece, mode `camera | timer`). Phases:
   stops on a locked iPhone. Exercise-name clips are synthesized at registration.
 - **Lock screen.** `LockScreenProjection` maps state to a Live Activity payload
   (`exercise, set m/n, phase, endsAt`) so the OS counts down natively.
-- **Notifications.** `PhaseEndSchedule` lists phase-end instants to pre-schedule as
-  local notifications (re-planned on pause/resume/skip), so sound and vibration fire
-  even if the process is gone.
+- **Notifications.** `PhaseEndSchedule` lists every phase-end instant of the timed
+  chain ahead (countdown, timed sets, rests) up to the next camera/manual set or the end
+  of the workout, with unique ids under one prefix; re-planned (cancel by prefix) after
+  every pause, resume, skip and phase change, so the user keeps hearing the workout even
+  if the app is killed. Every runner command first catches up elapsed time.
 
 ## 5. Wellbeing and planning (`@yo/coach`)
 
@@ -280,15 +285,26 @@ items: exercise, set piece, mode `camera | timer`). Phases:
   the easier variant where one exists and offer the minimum session.
 - **Pain traffic light (P3).** Policy (configurable, defaults from the Shirley Ryan
   AbilityLab pain-monitoring model): pain after ≤ 2 and back to baseline next morning →
-  **green** (continue, may increase 1–5 %); 3–5, or not back to baseline → **yellow**
-  (hold); > 5, or next-morning pain higher than after the session by ≥ 2 → **red** (stop
-  progression, exclude from next week, show "전문가 상담" guidance).
+  **green** (continue); 3–5, or not back to baseline → **yellow** (hold); > 5, or
+  next-morning pain higher than after the session by ≥ 2 → **red** (stop progression,
+  exclude from next week, show "전문가 상담" guidance). The usual (baseline) pain only
+  relaxes the morning comparison, never the green band. When the light is not green the
+  app asks "어느 운동이 아팠나요?"; `Session.painfulExercises` scopes the light to those
+  exercises (`Session.lightFor`), and an unanswered question applies it to the whole
+  session. An exercise removed for pain comes back at the recovery level after a
+  pain-free week; if every exercise stopped, the review returns `restart` and the
+  application builds a gentle week without them (never an empty week).
 - **Minimum session (P1).** `MinimumSessionBuilder` compresses today's plan into ≤ 5
   minutes (one set each, scaled targets, short rests, highest-priority exercises
-  first). It counts for the consistency ring and is flagged `minimal`.
+  first; never over the budget). It counts for the consistency ring and is flagged
+  `minimal`. Sets done at a lighter dose than the goal (minimum session, lowered
+  readiness) are logged `adjusted` and never count as evidence that a goal is easy.
 - **First-week planner.** From goal, available days, equipment and sore areas: pick
-  library exercises (filtering contraindications and missing equipment), beginner
-  targets, 2–3 training days for beginners (ACSM), balanced muscle coverage.
+  library exercises (filtering contraindications and missing equipment; owned
+  equipment first, so a step-box owner gets step-ups), beginner targets, 2–3 training
+  days for beginners (ACSM), balanced coverage (stepping, legs, hips, core, push). The
+  first plan starts on the onboarding day (or next week if no available day is left),
+  so the first review never counts days before the user arrived.
 - **Action plans (P1).** `ActionPlanSchedule` yields upcoming local reminder instants
   for "weekday + time + place"; the adapter converts local times with the user's time
   zone (DST-safe).
@@ -299,23 +315,29 @@ Weekly, per exercise, an ordered **rule chain** (Chain of Responsibility; first 
 wins) turns last week's `ExerciseWeekRecord` into a `ProgressionDecision {action, next
 SetPiece draft, reason, ruleId}`:
 
-| Order | Rule                  | Condition                                        | Action                                                    |
-| ----- | --------------------- | ------------------------------------------------ | --------------------------------------------------------- |
-| 1     | `PainRedRule`         | light red                                        | remove / easier variant (if set up), progression stopped  |
-| 2     | `NotPerformedRule`    | no set this week                                 | keep (a skipped week is never a cut)                      |
-| 3     | `ConsistencyGateRule` | adherence < 60 % (plan level)                    | keep; the review proposes fewer days                      |
-| 4     | `DeloadReturnRule`    | current goal is a recovery week, completion ≥ 80 % | restore the goal before the recovery week               |
-| 5     | `DeloadRule`          | three consecutive weekly increases               | volume to ~65 % (fewer sets first, else smaller amount)   |
-| 6     | `UnderperformRule`    | completion < 80 % two weeks running, same goal   | −10 % (at least −1)                                       |
-| 7     | `HoldRule`            | completion 80–99 %, RPE ≥ 9, or light yellow     | keep                                                      |
-| 8     | `RepCapRule`          | all sets met at `repCap`/`timeCapSec`, RPE ≤ 8   | +1 set up to `maxSets`, else harder variant at `repFloor` |
-| 9     | `IncreaseRule`        | all sets met, reps +1–2 beyond target, RPE ≤ 8   | reps +1/+2; time +5–10 % (known RPE); aerobic ≤ +10 %/week |
-| 10    | `DefaultHoldRule`     | otherwise                                        | keep                                                      |
+| Order | Rule                  | Condition                                                   | Action                                                         |
+| ----- | --------------------- | ----------------------------------------------------------- | -------------------------------------------------------------- |
+| 1     | `PainRedRule`         | light red (for this exercise)                               | remove / easier variant (if set up), progression stopped       |
+| 2     | `NotPerformedRule`    | no set this week                                            | keep (a skipped week is never a cut)                           |
+| 3     | `AdjustedWeekRule`    | only lighter-dose sets (minimum session, lowered readiness) | keep                                                           |
+| 4     | `ConsistencyGateRule` | adherence < 60 % (plan level)                               | keep; the review proposes fewer days                           |
+| 5     | `DeloadReturnRule`    | current goal is a recovery week                             | restore if green, RPE < 9, completion ≥ 80 %; else keep        |
+| 6     | `DeloadRule`          | three consecutive weekly increases                          | volume to ~65 % (fewer sets if within ±5 %, else amount)       |
+| 7     | `UnderperformRule`    | completion < 80 % two trained weeks running, same goal      | −10 % (at least −1)                                            |
+| 8     | `HoldRule`            | completion 80–99 %, RPE ≥ 9, or light yellow                | keep                                                           |
+| 9     | `RepCapRule`          | all sets met at `repCap`/`timeCapSec`, RPE ≤ 8              | +1 set (aerobic: volume ≤ +10 %), else harder variant          |
+| 10    | `IncreaseRule`        | all sets met, reps +1–2 beyond target, RPE ≤ 8              | reps +1/+2; time +5–10 % (≤ +10 %, known RPE); aerobic ≤ +10 % |
+| 11    | `DefaultHoldRule`     | otherwise                                                   | keep                                                           |
 
-"Increase" and "recovery week" are derived from the goal versions themselves
-(`GoalTrend`: a revision with more volume exactly one week after the previous one), so no
-label has to be stored. A goal the user already edited for next week is kept as is
-(`user-edit`). Completion = Σ min(achieved/target, 1) over the *planned* sets.
+**Completion** measures the goal, not the schedule: Σ min(achieved/goal, 1) over the best
+`goal.sets × trainedDays` full-dose sets, divided by that number. Days not trained are a
+consistency matter (rule 4 and the schedule suggestion). "Increase" and "recovery week"
+are derived from the goal versions themselves (`GoalTrend`; a return from a recovery
+week is not an increase). New versions are made only through `GoalHistory.revise`, which
+stamps the history's next revision. A user's own edit for next week is kept, except that
+red always wins and yellow holds an edit that adds volume. A reps goal whose template
+was removed is converted to a timed goal (`GoalHistory.convertToTimed`). The composer
+never throws.
 
 All thresholds live in one `ProgressionPolicy` value (settings-editable). Trends use a
 **Theil–Sen** estimator over the last 6 weekly volumes; `PlateauDetector` flags the
@@ -393,7 +415,8 @@ All of time, randomness, sleeping, hashing, HTTP and secrets enter through ports
 
 - `SqlDatabase` port (`exec`, `run`, `all`, `get`, `transaction`). Adapters:
   `NodeSqliteDatabase` (tests, `node:sqlite`) and `ExpoSqliteDatabase` (device).
-- Forward-only migrations tracked by `PRAGMA user_version`, each in a transaction.
+- Forward-only migrations tracked by `PRAGMA user_version`, each in a transaction
+  (v1 initial schema; v2 adds `set_logs.adjusted` and `sessions.painful_exercises`).
 - Motion template frames stored as `BLOB` (Float32 little-endian).
 - **Backup** `BackupDocument` (`format: 'yo-backup', version`) — all user data except
   secrets; `BackupMigrator` upgrades older versions; import validates before replacing
