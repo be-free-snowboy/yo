@@ -124,6 +124,10 @@ export class VoiceCuePlanner {
         return this.catalog.outOfFrame()
     }
 
+    targetReached(): VoiceCue {
+        return this.catalog.targetReached()
+    }
+
     cameraFallback(): VoiceCue {
         return this.catalog.cameraFallback()
     }

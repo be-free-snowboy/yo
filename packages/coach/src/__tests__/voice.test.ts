@@ -220,7 +220,8 @@ describe('voice manifest from the program (trial #2, m3)', () => {
         cues.push(
             ...planner.forRep(80, 40),
             catalog.finish(5, 5),
-            catalog.finish(0, 5)
+            catalog.finish(0, 5),
+            planner.targetReached()
         )
         const missing = cues
             .flatMap((c) => c.clips)

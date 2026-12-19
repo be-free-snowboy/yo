@@ -62,8 +62,8 @@ export interface CameraSetResult {
 
 /**
  * Everything the camera does for one set (P1 "화면을 한 번도 만지지 않음"):
- * counts reps, starts the set from the ready pose, stops it at the target or when the
- * user goes idle, and watches the inference rate (10 Hz gate). When the gate falls
+ * counts reps (also past the target, which is how a goal earns an increase), starts
+ * the set from the ready pose, stops it shortly after the user stops moving, and watches the inference rate (10 Hz gate). When the gate falls
  * back, camera counting freezes and reps come from taps (not corrections).
  *
  * Counts are reported relative to the set start: reps made before the set started
@@ -200,10 +200,7 @@ export class CameraSetTracker {
     adjust(delta: 1 | -1, at: number): TrackerEvent[] {
         const e = this.counting.adjust(delta, at)
         if (!e) return []
-        return [
-            { ...e, count: e.count - this.offset },
-            ...this.stopAtTarget(at),
-        ]
+        return [{ ...e, count: e.count - this.offset }]
     }
 
     /** One rep counted by tapping (after the camera fell back). Starts the set if needed. */
@@ -271,8 +268,10 @@ export class CameraSetTracker {
         events.push(started)
     }
 
+    /** Tap counting (camera fell back) ends at the target: taps prove nothing more. */
     private stopAtTarget(at: number): TrackerEvent[] {
         if (
+            !this.fallenBack ||
             this.targetReps === undefined ||
             !this.isActive ||
             this.count < this.targetReps

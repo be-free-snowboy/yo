@@ -68,7 +68,7 @@ describe('SetActivityDetector', () => {
         atRest = true
     ) => ({ at, value, raw: value, atRest, reps })
 
-    it('starts after the ready pose and countdown, stops at the target', () => {
+    it('starts after the ready pose and countdown, announces the target and keeps counting until the user rests', () => {
         const d = new SetActivityDetector(0.2, 3)
         const events = []
         for (let t = 0; t <= 1000; t += 100)
@@ -82,11 +82,23 @@ describe('SetActivityDetector', () => {
         expect(ready.startsAt - ready.at).toBe(3000)
         expect(events[1]).toEqual({ type: 'started', at: ready.startsAt })
         expect(d.update(sample(5000, 0.3, 2, false))).toEqual([])
-        expect(d.update(sample(6000, 0.01, 3))).toEqual([
-            { type: 'stopped', reason: 'target', at: 6000 },
+        expect(d.update(sample(6000, 0.3, 3, false))).toEqual([
+            { type: 'targetReached', at: 6000 },
         ])
-        expect(d.update(sample(7000, 0.01, 3))).toEqual([])
-        expect(d.stopNow(8000)).toBeNull()
+        // One more rep past the target is counted (trial #3, N1) …
+        expect(d.update(sample(7000, 0.3, 4, false))).toEqual([])
+        expect(d.current.kind).toBe('active')
+        // … and 2.5 s at rest after the target ends the set.
+        expect(d.update(sample(8000, 0.01, 4))).toEqual([])
+        expect(d.update(sample(10_600, 0.01, 4))).toEqual([
+            { type: 'stopped', reason: 'idle', at: 10_600 },
+        ])
+        expect(d.stopNow(11_000)).toBeNull()
+        const strict = new SetActivityDetector(0.2, 3, { stopAtTarget: true })
+        strict.startNow(0)
+        expect(strict.update(sample(1000, 0.01, 3))).toEqual([
+            { type: 'stopped', reason: 'target', at: 1000 },
+        ])
     })
 
     it('cancels the countdown when the user leaves rest or the frame', () => {

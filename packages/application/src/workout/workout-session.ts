@@ -746,6 +746,8 @@ export class WorkoutSessionService {
                 cues.push(...a.planner.forRep(event.count, camera.target))
             if (event.type === 'status' && event.status === 'outOfFrame')
                 cues.push(a.planner.outOfFrame())
+            if (event.type === 'targetReached')
+                cues.push(a.planner.targetReached())
             if (event.type === 'rate' && event.to === 'fallback')
                 cues.push(a.planner.cameraFallback())
             if (event.type === 'stopped') stopped = true

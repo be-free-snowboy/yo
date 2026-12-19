@@ -11,6 +11,7 @@ export type CueKey =
     | 'finish'
     | 'rep'
     | 'lastReps'
+    | 'targetReached'
     | 'outOfFrame'
     | 'cameraFallback'
     | 'paused'
@@ -52,6 +53,8 @@ export interface CueCatalog {
     finish(met: number, total: number): VoiceCue
     rep(count: number): VoiceCue
     lastReps(remaining: number): VoiceCue
+    /** The camera reached the target and keeps counting (reps past it raise the goal). */
+    targetReached(): VoiceCue
     outOfFrame(): VoiceCue
     cameraFallback(): VoiceCue
     paused(): VoiceCue
@@ -160,6 +163,15 @@ export class KoreanCueCatalog implements CueCatalog {
         )
     }
 
+    targetReached(): VoiceCue {
+        return cue(
+            'targetReached',
+            '목표 달성. 여유 있으면 더 해도 좋아요.',
+            ['phrase.targetReached'],
+            'normal'
+        )
+    }
+
     outOfFrame(): VoiceCue {
         return cue(
             'outOfFrame',
@@ -196,6 +208,7 @@ export class KoreanCueCatalog implements CueCatalog {
         add('phrase.goal', '목표')
         add('phrase.among', '중')
         add('phrase.done', '완료.')
+        add('phrase.targetReached', '목표 달성. 여유 있으면 더 해도 좋아요.')
         add('phrase.outOfFrame', '화면 안으로 들어와 주세요.')
         add(
             'phrase.cameraFallback',

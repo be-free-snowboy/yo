@@ -106,19 +106,24 @@ describe('counting accuracy on synthetic streams', () => {
 })
 
 describe('CameraSetTracker — a whole set without touching the screen', () => {
-    it('ready pose → countdown → counted reps → stops at the target', () => {
+    it('ready pose → countdown → counted reps past the target → stops when the user rests', () => {
         const stream = new SyntheticPoseStream(new StepUp(), { seed: 21 })
             .still(6000)
             .reps(12, 2000)
             .still(3000)
-        const tracker = new CameraSetTracker(starter('step-up'), 12)
+        const tracker = new CameraSetTracker(starter('step-up'), 10)
         const types: string[] = []
         for (const frame of stream.frames())
             for (const e of tracker.ingest(frame)) types.push(e.type)
         const activity = types.filter(
             (t) => t !== 'status' && t !== 'rate' && t !== 'rep'
         )
-        expect(activity).toEqual(['ready', 'started', 'stopped'])
+        expect(activity).toEqual([
+            'ready',
+            'started',
+            'targetReached',
+            'stopped',
+        ])
         expect(types.filter((t) => t === 'rep')).toHaveLength(12)
         expect(types.at(-1)).toBe('stopped')
         const result = tracker.result()
@@ -180,16 +185,15 @@ describe('CameraSetTracker — a whole set without touching the screen', () => {
         expect(tracker.tick(1e9)).toEqual([])
     })
 
-    it('manual +/− corrections stop the set when they reach the target', () => {
+    it('manual +/− corrections change the count but leave the set running', () => {
         const tracker = new CameraSetTracker(starter('squat'), 2)
         expect(tracker.start(0).map((e) => e.type)).toEqual(['started'])
         expect(tracker.start(1)).toEqual([])
         expect(tracker.adjust(-1, 10)).toEqual([])
         expect(tracker.adjust(1, 20).map((e) => e.type)).toEqual(['adjusted'])
-        expect(tracker.adjust(1, 30).map((e) => e.type)).toEqual([
-            'adjusted',
-            'stopped',
-        ])
+        expect(tracker.adjust(1, 30).map((e) => e.type)).toEqual(['adjusted'])
+        expect(tracker.isActive).toBe(true)
+        expect(tracker.stop(30).map((e) => e.type)).toEqual(['stopped'])
         expect(tracker.result()).toMatchObject({
             achieved: 2,
             corrections: 2,

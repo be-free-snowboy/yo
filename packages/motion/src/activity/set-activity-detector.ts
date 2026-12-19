@@ -6,8 +6,12 @@ import { estimateNoise } from '../signals/noise'
  *   waiting ──ready pose held `readyHoldMs`──▶ countdown ──`countdownMs`──▶ active
  *      ▲                                          │ (left rest / out of frame
  *      └──────────────────────────────────────────┘  for more than `countdownGraceMs`)
- *   active ──target reached──▶ stopped(target)
+ *   active ──target reached──▶ (targetReached event; keeps counting)
  *   active ──no rep and no movement for `idleStopMs` after ≥1 rep──▶ stopped(idle)
+ *          (only `afterTargetIdleMs` once the target is reached)
+ *
+ * Reps beyond the target are counted: "목표보다 1~2회 더 함" is the evidence the weekly
+ * rules need to raise a goal (trial #3, N1). `stopAtTarget` restores the old behaviour.
  *
  * Stillness (ready pose) is judged against a band that scales with the exercise
  * (threshold gap) and the measured sensor noise; movement while active is judged by
@@ -33,6 +37,7 @@ export type ActivityEvent =
       }
     | { readonly type: 'countdownCancelled'; readonly at: number }
     | { readonly type: 'started'; readonly at: number }
+    | { readonly type: 'targetReached'; readonly at: number }
     | {
           readonly type: 'stopped'
           readonly reason: 'target' | 'idle' | 'manual'
@@ -45,6 +50,10 @@ export interface ActivityOptions {
     /** Loss of tracking / rest tolerated during the countdown before it is cancelled. */
     readonly countdownGraceMs: number
     readonly idleStopMs: number
+    /** Shorter idle stop once the target is reached (the user just stops moving). */
+    readonly afterTargetIdleMs: number
+    /** End the set the moment the target is reached instead of counting past it. */
+    readonly stopAtTarget: boolean
     /** Ready-pose stillness band, as a fraction of the threshold gap (noise floor added). */
     readonly stillness: number
     /** Noise multiplier for the stillness band (σ estimated from first differences). */
@@ -60,6 +69,8 @@ export const ACTIVITY_DEFAULTS: ActivityOptions = {
     countdownMs: 3000,
     countdownGraceMs: 300,
     idleStopMs: 6000,
+    afterTargetIdleMs: 2500,
+    stopAtTarget: false,
     stillness: 0.25,
     stillNoiseFactor: 5,
     movementShare: 0.2,
@@ -89,6 +100,7 @@ export class SetActivityDetector {
     private readonly rests: { at: number; atRest: boolean }[] = []
     private lastProgressAt = 0
     private lastReps = 0
+    private targetAnnounced = false
     private countdownLostSince: number | undefined
     private noise = 0
 
@@ -114,6 +126,7 @@ export class SetActivityDetector {
     /** Manual start (tap or first rep) skips the ready pose and countdown. */
     startNow(at: number, reps = 0): ActivityEvent {
         this.state = { kind: 'active', since: at }
+        this.targetAnnounced = false
         this.lastProgressAt = at
         this.lastReps = reps
         return { type: 'started', at }
@@ -180,6 +193,7 @@ export class SetActivityDetector {
         this.countdownLostSince = undefined
         if (sample.at < startsAt) return []
         this.state = { kind: 'active', since: startsAt }
+        this.targetAnnounced = false
         this.lastProgressAt = sample.at
         this.lastReps = sample.reps
         return [{ type: 'started', at: startsAt }]
@@ -190,17 +204,23 @@ export class SetActivityDetector {
             this.lastReps = sample.reps
             this.lastProgressAt = sample.at
         }
-        if (this.targetReps !== undefined && sample.reps >= this.targetReps) {
-            return [this.stop('target', sample.at)]
+        const events: ActivityEvent[] = []
+        const reached =
+            this.targetReps !== undefined && sample.reps >= this.targetReps
+        if (reached && !this.targetAnnounced) {
+            this.targetAnnounced = true
+            if (this.options.stopAtTarget)
+                return [this.stop('target', sample.at)]
+            events.push({ type: 'targetReached', at: sample.at })
         }
         if (this.isMoving(sample.at)) this.lastProgressAt = sample.at
-        if (
-            sample.reps > 0 &&
-            sample.at - this.lastProgressAt >= this.options.idleStopMs
-        ) {
-            return [this.stop('idle', sample.at)]
+        const idleMs = this.targetAnnounced
+            ? this.options.afterTargetIdleMs
+            : this.options.idleStopMs
+        if (sample.reps > 0 && sample.at - this.lastProgressAt >= idleMs) {
+            events.push(this.stop('idle', sample.at))
         }
-        return []
+        return events
     }
 
     private stop(reason: 'target' | 'idle', at: number): ActivityEvent {
