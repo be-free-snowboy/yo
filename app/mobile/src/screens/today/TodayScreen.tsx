@@ -26,7 +26,8 @@ import { toTodayModel, type TodayModel } from '../../presentation/today-model'
 /**
  * 오늘 (spec "화면과 사용자 흐름"): this week's rings, today's exercise cards and one big
  * start button (P1). It also surfaces what needs the user now — an interrupted workout,
- * the next-morning pain question, the weekly review.
+ * a finished workout whose summary was never answered (it ended while the app was
+ * closed), the next-morning pain question, the weekly review.
  */
 export function TodayScreen() {
     const app = useYo()
@@ -152,6 +153,25 @@ function TodayContent({
                             style={styles.flex}
                         />
                     </View>
+                </Card>
+            ) : null}
+            {model.summary ? (
+                <Card
+                    title={ko.today.summaryDue}
+                    titleColor={theme.colors.ring.volume.solid}
+                    onPress={() => {
+                        if (model.summary)
+                            router.push(Routes.summary(model.summary.sessionId))
+                    }}
+                    accessibilityLabel={`${ko.today.summaryDue}. ${model.summary.detail}. ${ko.today.summaryOpen}`}
+                    testID="today.summary"
+                >
+                    <YoText variant="headline" rounded numeric>
+                        {model.summary.detail}
+                    </YoText>
+                    <YoText variant="subheadline" tone="secondary">
+                        {ko.today.summaryDueMessage}
+                    </YoText>
                 </Card>
             ) : null}
             {model.reviewDue ? (

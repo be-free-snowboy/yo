@@ -1,11 +1,12 @@
 import type { PainAnswerResult } from '@yo/application'
 import { parseId, type SessionId } from '@yo/domain'
-import { Button, Card, StatTile, Stepper, YoText, useTheme } from '@yo/ui'
+import { Button, Card, StatTile, YoText, useTheme } from '@yo/ui'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { InvalidRoute } from '../../components/InvalidRoute'
+import { ScaleChoice } from '../../components/ScaleChoice'
 import { Screen } from '../../components/Screen'
 import { useYo } from '../../composition/YoProvider'
 import { ko } from '../../copy/ko'
@@ -16,6 +17,11 @@ import { PainFollowUp } from './PainFollowUp'
 /**
  * 요약 (spec flow 3): the workout's result, then one tap each for 힘든 정도 (RPE 1–10) and
  * pain right after (0–10). The answer lights the pain traffic light (P3).
+ *
+ * Nothing is preselected (trial #5, P11): an untouched RPE is skipped — the coach then
+ * assumes a moderate effort — and pain is always a real answer. A user who felt fine
+ * still finishes with one tap: until a pain point is chosen, the button says
+ * "통증 없이 기록하기" and records exactly that.
  */
 export function SummaryScreen() {
     const params = useLocalSearchParams<{ sessionId: string }>()
@@ -36,8 +42,8 @@ function Summary({ sessionId }: { readonly sessionId: SessionId }) {
         const view = app.workout.view()
         return view?.sessionId === sessionId ? view.finished : undefined
     })()
-    const [rpe, setRpe] = useState(6)
-    const [pain, setPain] = useState(0)
+    const [rpe, setRpe] = useState<number | undefined>(undefined)
+    const [pain, setPain] = useState<number | undefined>(undefined)
     const [result, setResult] = useState<PainAnswerResult | undefined>(
         undefined
     )
@@ -45,7 +51,12 @@ function Summary({ sessionId }: { readonly sessionId: SessionId }) {
     const save = () =>
         void action
             .run(() =>
-                app.workoutSummary.execute({ sessionId, painAfter: pain, rpe })
+                app.workoutSummary.execute({
+                    sessionId,
+                    // The button said "통증 없이 기록하기" while no point was chosen.
+                    painAfter: pain ?? 0,
+                    ...(rpe !== undefined ? { rpe } : {}),
+                })
             )
             .then((done) => {
                 if (done?.ok) setResult(done.value)
@@ -59,7 +70,11 @@ function Summary({ sessionId }: { readonly sessionId: SessionId }) {
             footer={
                 result ? undefined : (
                     <Button
-                        title={ko.summary.save}
+                        title={
+                            pain === undefined
+                                ? ko.summary.saveNoPain
+                                : ko.summary.save
+                        }
                         size="large"
                         fullWidth
                         loading={action.pending}
@@ -103,27 +118,37 @@ function Summary({ sessionId }: { readonly sessionId: SessionId }) {
             ) : (
                 <>
                     <Question title={ko.summary.rpe} hint={ko.summary.rpeHint}>
-                        <Stepper
+                        <ScaleChoice
                             accessibilityLabel={ko.summary.rpe}
-                            value={rpe}
-                            min={1}
-                            max={10}
-                            size="large"
-                            onChange={setRpe}
+                            values={RPE_POINTS}
+                            selected={rpe}
+                            onSelect={setRpe}
+                            clearable
+                            perRow={5}
                             testID="summary.rpe"
                         />
+                        <YoText
+                            variant="footnote"
+                            tone="secondary"
+                            align="center"
+                            style={{ marginTop: theme.spacing.sm }}
+                        >
+                            {ko.summary.rpeOptional}
+                        </YoText>
                     </Question>
                     <Question
                         title={ko.summary.pain}
                         hint={ko.summary.painHint}
                     >
-                        <Stepper
+                        <ScaleChoice
                             accessibilityLabel={ko.summary.pain}
-                            value={pain}
-                            min={0}
-                            max={10}
-                            size="large"
-                            onChange={setPain}
+                            values={PAIN_POINTS}
+                            selected={pain}
+                            onSelect={setPain}
+                            detail={(n) =>
+                                n === 0 ? ko.summary.painNone : undefined
+                            }
+                            perRow={6}
                             testID="summary.pain"
                         />
                     </Question>
@@ -159,6 +184,9 @@ export function Question({
         </Card>
     )
 }
+
+const RPE_POINTS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const
+const PAIN_POINTS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const
 
 const styles = StyleSheet.create({
     row: { flexDirection: 'row' },

@@ -24,6 +24,8 @@ export function describePoseIssue(issue: PoseIssue): string {
     switch (issue) {
         case 'permissionDenied':
             return '카메라 권한이 꺼져 있어요. 설정에서 카메라를 허용해 주세요.'
+        case 'permissionNotDetermined':
+            return '카메라 권한을 아직 허용하지 않았어요.'
         case 'cameraUnavailable':
             return '전면 카메라를 사용할 수 없어요.'
         case 'modelMissing':

@@ -49,6 +49,9 @@ tags:
                           id: workout.skip
 - assertVisible:
       id: summary.screen
+# Nothing is preselected: untouched, the button reads "통증 없이 기록하기" (pain 0, RPE
+# skipped).
+- assertVisible: 통증 없이 기록하기
 - tapOn:
       id: summary.save
 # Pain 0 is green: no "어느 운동이 아팠나요?", only 닫기.

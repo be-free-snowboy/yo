@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
     AppState,
-    Linking,
     Pressable,
     StyleSheet,
     Text,
@@ -12,7 +11,6 @@ import {
 import {
     Camera,
     CommonResolutions,
-    useCameraPermission,
     useFrameOutput,
     type Frame,
     type InterruptionReason,
@@ -22,6 +20,7 @@ import { defaultPoseBus } from '../core/pose-source'
 import { readinessFromRaw } from '../core/pose-issue'
 import { describePoseIssue, POSE_CAMERA_TEXT } from '../core/strings'
 import { usePoseCameraState } from './hooks'
+import { usePoseCameraPermission } from './permission'
 import { getPosePlugin } from './pose-plugin'
 
 export interface PoseCameraViewProps {
@@ -59,7 +58,8 @@ function deliver(raw: number[], session: number): void {
  */
 export function PoseCameraView({ style, testID }: PoseCameraViewProps) {
     const { running, session, issue } = usePoseCameraState(bus)
-    const permission = useCameraPermission()
+    // Shared with the app's own prompt; reports the permission issues to the bus.
+    const permission = usePoseCameraPermission()
     const appActive = useAppActive()
     const [cameraFailed, setCameraFailed] = useState(false)
     const plugin = useMemo(getPosePlugin, [])
@@ -69,16 +69,7 @@ export function PoseCameraView({ style, testID }: PoseCameraViewProps) {
         if (running) setCameraFailed(false)
     }, [running, session])
 
-    // Report permission and plugin problems to the bus (the app shows them too).
-    useEffect(() => {
-        if (
-            permission.status === 'denied' ||
-            permission.status === 'restricted'
-        )
-            bus.reportIssue('permissionDenied')
-        else bus.clearIssue('permissionDenied')
-    }, [permission.status])
-
+    // Report plugin problems to the bus (the app shows them too).
     useEffect(() => {
         if (!plugin) {
             bus.reportIssue('pluginUnavailable')
@@ -136,12 +127,13 @@ export function PoseCameraView({ style, testID }: PoseCameraViewProps) {
     }, [])
 
     const containerStyle = [styles.container, style]
-    if (!permission.hasPermission) {
+    if (permission.status !== 'granted') {
         return (
             <View style={containerStyle} testID={testID}>
                 <PermissionPrompt
-                    canRequest={permission.canRequestPermission}
-                    onRequest={permission.requestPermission}
+                    canRequest={permission.canRequest}
+                    onRequest={permission.request}
+                    onOpenSettings={permission.openSettings}
                 />
             </View>
         )
@@ -174,7 +166,9 @@ export function PoseCameraView({ style, testID }: PoseCameraViewProps) {
                     onInterruptionEnded={onInterruptionEnded}
                 />
             </View>
-            {issue && issue !== 'permissionDenied' ? (
+            {issue &&
+            issue !== 'permissionDenied' &&
+            issue !== 'permissionNotDetermined' ? (
                 <View style={styles.banner} pointerEvents="none">
                     <Text style={styles.bannerText}>
                         {describePoseIssue(issue)}
@@ -199,14 +193,16 @@ function useAppActive(): boolean {
 function PermissionPrompt({
     canRequest,
     onRequest,
+    onOpenSettings,
 }: {
     readonly canRequest: boolean
     readonly onRequest: () => Promise<boolean>
+    readonly onOpenSettings: () => void
 }) {
     const onPress = useCallback(() => {
         if (canRequest) void onRequest()
-        else void Linking.openSettings()
-    }, [canRequest, onRequest])
+        else onOpenSettings()
+    }, [canRequest, onRequest, onOpenSettings])
     return (
         <View style={styles.panel}>
             <Text style={styles.title}>{POSE_CAMERA_TEXT.permissionTitle}</Text>

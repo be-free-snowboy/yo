@@ -7,8 +7,10 @@ import { toPoseFrame, type NativeIssueStatus } from './to-pose-frame'
  * a voice notice, so a problem here is never a silently wrong count.
  */
 export type PoseIssue =
-    /** The user has not granted camera access (or the OS restricts it). */
+    /** The user refused camera access (or the OS restricts it): only Settings can grant it. */
     | 'permissionDenied'
+    /** Camera access was never asked for: the system prompt can still be shown. */
+    | 'permissionNotDetermined'
     /** No front camera, or the camera failed to start or was interrupted. */
     | 'cameraUnavailable'
     /** `pose_landmarker_lite.task` is not bundled (config plugin not run). */

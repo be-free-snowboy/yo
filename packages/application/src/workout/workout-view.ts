@@ -1,5 +1,5 @@
 import type { CountingMode, RunnerPhase } from '@yo/coach'
-import type { RateLevel, TrackingStatus } from '@yo/motion'
+import type { RateLevel, RejectionReason, TrackingStatus } from '@yo/motion'
 import type { ExerciseId, SessionId, Target } from '@yo/domain'
 
 /** What the camera and timer run screens render. */
@@ -24,8 +24,22 @@ export interface WorkoutView {
     readonly count?: number
     readonly tracking?: TrackingStatus
     readonly rateLevel?: RateLevel
-    /** The camera fell back to tap counting (10 Hz gate). */
+    /**
+     * Taps count this camera set: the camera fell back (10 Hz gate, rest noise) or the
+     * user chose to count by hand (`countByHand`, e.g. no camera permission).
+     */
     readonly tapCounting?: boolean
+    /**
+     * The camera saw a movement it did not count (too fast, too slow, too shallow or
+     * partly out of frame), within the last few seconds of the current set. The screen
+     * offers "+1" for it; the field disappears after `REJECTION_NOTICE_MS` or a +1.
+     */
+    readonly rejected?: {
+        readonly reason: RejectionReason
+        readonly at: number
+    }
+    /** Voice cues play in this workout (starts from the 설정 preference; `setVoice`). */
+    readonly voice: boolean
     readonly completedSets: number
     readonly plannedSets: number
     readonly minimal: boolean

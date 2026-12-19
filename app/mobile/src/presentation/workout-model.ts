@@ -1,5 +1,6 @@
 import type { WorkoutView } from '@yo/application'
 import type { Tone } from '@yo/ui'
+import type { PoseIssue } from '../adapters/pose'
 import { ko } from '../copy/ko'
 
 export type ActivePhase = 'prepare' | 'work' | 'rest'
@@ -29,6 +30,8 @@ export interface CounterModel {
     /** Taps count reps (manual set, starter needing its trial, or the camera fell back). */
     readonly tapToCount: boolean
     readonly paused: boolean
+    /** A movement the camera did not count, just now: shown by the ±1 (trial #5, P8). */
+    readonly rejectedNotice?: string
 }
 
 export interface FinishedModel {
@@ -40,11 +43,14 @@ export type WorkoutModel = TimerModel | CounterModel | FinishedModel
 
 /**
  * Maps the application's `WorkoutView` to what the run screens draw. `lastActive` is the
- * phase before a pause (the view only says "paused"), kept by the screen.
+ * phase before a pause (the view only says "paused"), kept by the screen. `cameraIssue`
+ * is why the pose camera cannot deliver, if known: a set counted by taps says that
+ * instead of the generic "카메라 카운트가 불안정해요" (trial #5, P9).
  */
 export function toWorkoutModel(
     view: WorkoutView,
-    lastActive: ActivePhase | undefined
+    lastActive: ActivePhase | undefined,
+    cameraIssue: PoseIssue | null = null
 ): WorkoutModel {
     if (view.phase === 'finished' || view.finished)
         return { kind: 'finished', sessionId: view.sessionId }
@@ -81,7 +87,7 @@ export function toWorkoutModel(
     }
     const target = view.target?.type === 'reps' ? view.target.reps : undefined
     const tapToCount = view.mode === 'manual' || view.tapCounting === true
-    const status = counterStatus(view)
+    const status = counterStatus(view, cameraIssue)
     return {
         kind: 'counter',
         title,
@@ -96,7 +102,24 @@ export function toWorkoutModel(
             phase === 'work',
         tapToCount,
         paused,
+        ...(view.rejected && !tapToCount && !paused
+            ? {
+                  rejectedNotice:
+                      view.rejected.reason === 'outOfFrame'
+                          ? ko.workout.rejectedOutOfFrame
+                          : ko.workout.rejected,
+              }
+            : {}),
     }
+}
+
+/** Whether the run screen is on a camera-counted set (or one paused mid-way). */
+export function isCameraSet(
+    view: WorkoutView,
+    lastActive: ActivePhase | undefined
+): boolean {
+    const phase = view.phase === 'paused' ? lastActive : view.phase
+    return phase === 'work' && view.mode === 'camera' && !view.tapCounting
 }
 
 function timerCaption(view: WorkoutView, phase: ActivePhase): string {
@@ -108,10 +131,16 @@ function timerCaption(view: WorkoutView, phase: ActivePhase): string {
 }
 
 function counterStatus(
-    view: WorkoutView
+    view: WorkoutView,
+    cameraIssue: PoseIssue | null
 ): { message: string; tone: Tone } | undefined {
     if (view.tapCounting)
-        return { message: ko.workout.fallback, tone: 'warning' }
+        return {
+            message: cameraIssue
+                ? ko.workout.poseIssue[cameraIssue]
+                : ko.workout.fallback,
+            tone: 'warning',
+        }
     if (
         view.mode === 'manual' &&
         view.exerciseId !== undefined &&

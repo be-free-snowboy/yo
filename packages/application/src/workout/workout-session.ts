@@ -33,6 +33,7 @@ import {
     InferenceRateMonitor,
     type CameraSetOptions,
     type PoseFrame,
+    type RejectionReason,
     type TrackerEvent,
 } from '@yo/motion'
 import type { AudioCuePlayer } from '../ports/audio'
@@ -105,10 +106,17 @@ const DEFAULT_OPTIONS: WorkoutOptions = {
 
 export const KEEP_AWAKE_TAG = 'yo.workout'
 
+/** How long a rep the camera did not count stays in the view ("맞으면 +1"). */
+export const REJECTION_NOTICE_MS = 4000
+
 interface CameraSet {
     readonly cursor: Cursor
     readonly tracker: CameraSetTracker
     readonly target: number
+    /** The last movement the camera did not count in this set (P8). */
+    rejected:
+        | { readonly reason: RejectionReason; readonly at: number }
+        | undefined
 }
 
 interface ManualSet {
@@ -122,7 +130,10 @@ interface Active {
     journal: WorkoutJournal
     readonly runner: WorkoutRunner
     readonly planner: VoiceCuePlanner
-    readonly voice: boolean
+    /** Starts from the 설정 preference; the run screens toggle it (`setVoice`). */
+    voice: boolean
+    /** The user chose taps for this workout's camera sets (`countByHand`). */
+    handCounting: boolean
     readonly usesCamera: boolean
     readonly trialRequired: readonly ExerciseId[]
     readonly templates: ReadonlyMap<ExerciseId, MotionTemplate>
@@ -223,7 +234,9 @@ export class WorkoutSessionService {
             if (!a) return Result.err(notRunning())
             const now = this.deps.clock.now()
             const events = a.runner.advance(now)
-            if (a.camera)
+            // The 10 Hz gate judges a running camera only: a pause (the camera is off)
+            // must not look like a stalled camera.
+            if (a.camera && a.runner.phase.kind === 'work')
                 this.onTrackerEvents(a, a.camera, a.camera.tracker.tick(now))
             if (events.length > 0) await this.apply(a, events, now, false)
             return Result.ok(this.render(a, now))
@@ -324,6 +337,59 @@ export class WorkoutSessionService {
                 )
             }
             this.notify(a, now)
+            return Result.ok(this.render(a, now))
+        })
+    }
+
+    /**
+     * The run screens' voice toggle (spec 타이머 실행 "음성 토글"). Off cancels every cue
+     * already scheduled and keeps the coach quiet; on re-plans the cues still ahead in
+     * the current phase (half, seconds left, 3-2-1). It applies to this workout only:
+     * the 설정 preference stays the default for the next one.
+     */
+    setVoice(on: boolean): Outcome<WorkoutView> {
+        return this.serial(async () => {
+            const a = this.active
+            if (!a) return Result.err(notRunning())
+            const now = this.deps.clock.now()
+            if (a.voice !== on) {
+                a.voice = on
+                await this.deps.audio.cancelScheduled()
+                if (on && !a.session.isFinished) {
+                    const phase = a.runner.phase
+                    const cues =
+                        phase.kind === 'prepare' ||
+                        phase.kind === 'work' ||
+                        phase.kind === 'rest'
+                            ? a.planner.plan(
+                                  [{ type: 'phase', phase, at: now }],
+                                  now
+                              )
+                            : []
+                    if (cues.length > 0) await this.deps.audio.schedule(cues)
+                }
+                this.notify(a, now)
+            }
+            return Result.ok(this.render(a, now))
+        })
+    }
+
+    /**
+     * Counts this workout's camera sets by tapping from now on (e.g. the user did not
+     * grant camera access). The count of the set in progress is kept; its log records
+     * `countedBy: 'manual'`.
+     */
+    countByHand(): Outcome<WorkoutView> {
+        return this.serial(async () => {
+            const a = this.active
+            if (!a) return Result.err(notRunning())
+            const now = this.deps.clock.now()
+            if (!a.handCounting && !a.session.isFinished) {
+                a.handCounting = true
+                await this.syncCounting(a)
+                this.checkpoint(a, now)
+                this.notify(a, now)
+            }
             return Result.ok(this.render(a, now))
         })
     }
@@ -564,6 +630,7 @@ export class WorkoutSessionService {
             ),
             usesCamera: program.items.some((i) => i.mode === 'camera'),
             rateMonitor: new InferenceRateMonitor(this.options.camera.rate),
+            handCounting: false,
             camera: undefined,
             manual: undefined,
             poseRunning: false,
@@ -773,7 +840,22 @@ export class WorkoutSessionService {
                   : undefined
         const item = work ? a.runner.program.item(work.cursor.item) : undefined
         const cursor = work?.cursor
-        if (item?.mode === 'camera' && cursor) {
+        // Counted by hand on the user's word: a camera item behaves as a manual one,
+        // keeping what the camera had counted in this set.
+        const mode =
+            item?.mode === 'camera' && a.handCounting ? 'manual' : item?.mode
+        if (mode === 'manual' && cursor && a.camera) {
+            if (sameCursor(a.camera.cursor, cursor)) {
+                const counted = a.camera.tracker.result()
+                a.manual = {
+                    cursor,
+                    count: counted.achieved,
+                    corrections: counted.corrections,
+                }
+            }
+            a.camera = undefined
+        }
+        if (item && mode === 'camera' && cursor) {
             if (!a.camera || !sameCursor(a.camera.cursor, cursor)) {
                 const template = a.templates.get(item.exercise.id)
                 const target = this.targetReps(a, cursor) ?? 0
@@ -781,6 +863,7 @@ export class WorkoutSessionService {
                     a.camera = {
                         cursor,
                         target,
+                        rejected: undefined,
                         tracker: new CameraSetTracker(
                             template,
                             target,
@@ -792,7 +875,7 @@ export class WorkoutSessionService {
         } else {
             a.camera = undefined
         }
-        if (item?.mode === 'manual' && cursor) {
+        if (mode === 'manual' && cursor) {
             if (!a.manual || !sameCursor(a.manual.cursor, cursor))
                 a.manual = { cursor, count: 0, corrections: 0 }
         } else {
@@ -801,6 +884,8 @@ export class WorkoutSessionService {
         const wantPose = a.camera !== undefined && phase.kind === 'work'
         if (wantPose && !a.poseRunning) {
             a.poseRunning = true
+            // Inference was off (rest, pause): the gate measures from now (fallback stays).
+            a.rateMonitor.reset()
             await this.deps.pose.start(this.onFrame)
         } else if (!wantPose && a.poseRunning) {
             a.poseRunning = false
@@ -824,13 +909,29 @@ export class WorkoutSessionService {
         if (events.length === 0) return
         const cues: VoiceCue[] = []
         let stopped = false
+        const outOfFrame = () => {
+            if (!cues.some((c) => c.key === 'outOfFrame'))
+                cues.push(a.planner.outOfFrame())
+        }
         for (const event of events) {
             if (event.type === 'rep' || event.type === 'adjusted')
                 cues.push(...a.planner.forRep(event.count, camera.target))
             if (event.type === 'tapped')
                 cues.push(...a.planner.forRep(event.count, camera.target))
+            if (event.type === 'adjusted' && event.delta === 1)
+                camera.rejected = undefined
             if (event.type === 'status' && event.status === 'outOfFrame')
-                cues.push(a.planner.outOfFrame())
+                outOfFrame()
+            // A movement the camera did not count is never dropped silently (P8): the
+            // screen offers +1, and "화면 안으로 들어와 주세요" when it was out of frame.
+            if (
+                event.type === 'rejected' &&
+                camera.tracker.isActive &&
+                !camera.tracker.isTapCounting
+            ) {
+                camera.rejected = { reason: event.reason, at: event.at }
+                if (event.reason === 'outOfFrame') outOfFrame()
+            }
             if (event.type === 'targetReached')
                 cues.push(a.planner.targetReached())
             if (
@@ -967,9 +1068,16 @@ export class WorkoutSessionService {
                       tracking: counting.tracker.trackingStatus,
                       rateLevel: counting.tracker.rateLevel,
                       tapCounting: counting.tracker.isTapCounting,
+                      ...(counting.rejected &&
+                      now - counting.rejected.at < REJECTION_NOTICE_MS &&
+                      !counting.tracker.isTapCounting
+                          ? { rejected: counting.rejected }
+                          : {}),
                   }
                 : {}),
             ...(manual ? { count: manual.count } : {}),
+            ...(manual && item?.mode === 'camera' ? { tapCounting: true } : {}),
+            voice: a.voice,
             completedSets: snap.completedSets,
             plannedSets: snap.plannedSets,
             minimal: a.session.minimal,

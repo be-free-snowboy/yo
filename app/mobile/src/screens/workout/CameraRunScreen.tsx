@@ -19,7 +19,9 @@ import type { CounterModel } from '../../presentation/workout-model'
  * screen high, set m/n and the tracking status (인식 중 · 몸이 화면 밖 · 속도 부족). Reps
  * are counted hands-free; the big −/+ fix a miscount. When counting is by hand (no
  * calibrated template yet, or the camera fell back) the whole count area is one tap
- * target. Long-press anywhere pauses, a double long press skips.
+ * target. Long-press anywhere pauses, a double long press skips. A movement the camera
+ * did not count shows by the ±1 for a few seconds, so a real rep is one tap away
+ * (trial #5, P8).
  */
 export function CameraRunScreen({
     model,
@@ -136,6 +138,15 @@ export function CameraRunScreen({
                 )}
             </View>
             <View style={{ padding: theme.spacing.lg, gap: theme.spacing.lg }}>
+                {model.rejectedNotice ? (
+                    <StatusBanner
+                        tone="info"
+                        icon="plus"
+                        size="regular"
+                        message={model.rejectedNotice}
+                        testID="workout.rejected"
+                    />
+                ) : null}
                 <RepAdjuster
                     onAdjust={workout.adjust}
                     canDecrement={model.count > 0}

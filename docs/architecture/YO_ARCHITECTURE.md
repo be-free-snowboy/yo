@@ -632,7 +632,9 @@ All of time, randomness, sleeping, hashing, HTTP and secrets enter through ports
       source through a frame bus with one subscriber; results of a stopped session and
       non-increasing timestamps are dropped. Camera permission (Korean rationale),
       camera-unavailable and plugin/model problems are shown in the view and exposed as
-      `usePoseCameraState().issue`.
+      `usePoseCameraState().issue`. The permission itself is one shared store
+      (`usePoseCameraPermission()`: status, request, open Settings; re-read on
+      foreground) that reports `permissionNotDetermined` / `permissionDenied` to the bus.
     - _Build._ The config plugin adds `NSCameraUsageDescription` and the Android `CAMERA`
       permission and puts `pose_landmarker_lite.task` (downloaded from Google at prebuild,
       SHA-256 verified, never committed) in the iOS bundle and Android assets. MediaPipe
@@ -641,9 +643,17 @@ All of time, randomness, sleeping, hashing, HTTP and secrets enter through ports
 - **Workout screens.** Read from 2–3 m: the timer screen is a full-screen `CircularTimer`
   (work green, rest blue, paused grey); the camera screen shows the preview while the
   pose source runs, a count about half the screen high, set m/n and the tracking status
-  (인식 중 · 몸이 화면 밖 · 속도 부족 · 카메라 카운트가 불안정해요). Long-press anywhere pauses, a
-  double long-press skips, every control is ≥ 64 pt, and hand counting turns the whole
-  count area into one tap target. `useWorkout` ticks the service (timed phases and the
+  (인식 중 · 몸이 화면 밖 · 속도 부족 · 카메라 카운트가 불안정해요, or the camera problem that
+  made it count by taps). Long-press anywhere pauses, a double long-press skips, every
+  control is ≥ 64 pt, and hand counting turns the whole count area into one tap target.
+  A rep the camera did not count shows "세지 않은 1회가 있어요 · 맞으면 +1" by the ±1 for
+  4 s. The header holds the 64-pt voice toggle (this workout only; 설정 keeps the
+  default). A camera set that starts without camera access pauses the workout and puts
+  the permission prompt in place of the counter: allowing resumes it, "탭해서 세기"
+  counts the rest of the workout by taps. The summary preselects nothing: an untouched
+  RPE is skipped (the coach assumes one), and until a pain point is tapped the button
+  reads "통증 없이 기록하기". 오늘 offers the summary of today's finished workout that
+  was never answered (e.g. it ended while the app was closed). `useWorkout` ticks the service (timed phases and the
   10 Hz monitor) and catches up whenever the app returns to the foreground.
 - **Voice clips (ADR 0005).** `scripts/render-voice-clips.mjs` builds the clip manifest
   from `KoreanCueCatalog.manifest` over the exercise library and every schedulable
@@ -690,8 +700,13 @@ stable codes (`app.not_onboarded`, `workout.nothing_today`, `review.stale`, …)
   (`workout.set_progress`); on restart that set ends with those reps at the moment the
   count last changed — or, if the set was paused, at the pause, and the workout stays
   paused — so a kill mid-set loses nothing (trial #4, A1). A count corrected back to zero
-  clears the saved row. After every change it re-plans
-  voice cues, phase-end notifications
+  clears the saved row. A rep the camera rejected stays in the view for
+  `REJECTION_NOTICE_MS` (cleared by +1), and one out of frame plays "화면 안으로 들어와
+  주세요". `setVoice(on)` cancels the scheduled cues or re-plans the current phase's;
+  `countByHand()` turns this workout's camera sets into tap counting, keeping the count
+  of the set in progress. The 10 Hz gate is judged only while the camera runs (not in
+  a pause) and restarts its window whenever inference restarts. After every change it
+  re-plans voice cues, phase-end notifications
   (cancel by `PHASE_END_ID_PREFIX`) and the Live Activity; the camera runs only during
   camera work (one `CameraSetTracker` per set, one shared `InferenceRateMonitor`), and
   the screen is kept awake for camera workouts.

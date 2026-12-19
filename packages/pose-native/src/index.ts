@@ -16,4 +16,8 @@ export {
     type PoseCameraViewProps,
 } from './react/PoseCameraView'
 export { usePoseCameraState, usePoseSourceRunning } from './react/hooks'
+export {
+    usePoseCameraPermission,
+    type PoseCameraPermission,
+} from './react/permission'
 export type { PoseLandmarkerPlugin } from './specs/PoseLandmarkerPlugin.nitro'

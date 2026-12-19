@@ -13,6 +13,8 @@ export interface IconButtonProps {
     readonly icon: IconName
     /** Required: an icon has no text for VoiceOver to read. */
     readonly accessibilityLabel: string
+    /** What pressing it does, when the label alone does not say (e.g. a toggle's state). */
+    readonly accessibilityHint?: string
     readonly onPress: () => void
     readonly onLongPress?: () => void
     readonly variant?: ButtonVariant
@@ -28,6 +30,7 @@ export interface IconButtonProps {
 export function IconButton({
     icon,
     accessibilityLabel,
+    accessibilityHint,
     onPress,
     onLongPress,
     variant = 'gray',
@@ -60,7 +63,7 @@ export function IconButton({
             accessibilityRole="button"
             accessibilityLabel={accessibilityLabel}
             accessibilityState={{ disabled }}
-            {...defined({ testID, onLongPress })}
+            {...defined({ testID, onLongPress, accessibilityHint })}
             disabled={disabled}
             haptic={haptic}
             onPress={onPress}

@@ -19,7 +19,13 @@ export interface WorkoutHandle {
     tap(): void
     skip(): void
     togglePause(): void
+    pause(): void
+    resume(): void
     end(): void
+    /** The run screens' voice toggle (this workout only). */
+    setVoice(on: boolean): void
+    /** Count this workout's camera sets by tapping (e.g. camera access refused). */
+    countByHand(): void
 }
 
 /**
@@ -101,6 +107,10 @@ export function useWorkout(): WorkoutHandle {
             apply(() =>
                 view?.phase === 'paused' ? workout.resume() : workout.pause()
             ),
+        pause: () => apply(() => workout.pause()),
+        resume: () => apply(() => workout.resume()),
         end: () => apply(() => workout.end()),
+        setVoice: (on) => apply(() => workout.setVoice(on)),
+        countByHand: () => apply(() => workout.countByHand()),
     }
 }
