@@ -1,7 +1,13 @@
 {
     "extends": "@freestylejs/config/tsconfig-ts7",
     "include": ["packages/*/src/**/*", "e2e/**/*", "scripts/**/*.ts"],
-    "exclude": ["node_modules", "dist", "packages/ui", "app"],
+    "exclude": [
+        "node_modules",
+        "dist",
+        "packages/ui",
+        "packages/pose-native",
+        "app"
+    ],
     "compilerOptions": {
         "target": "es2022",
         "lib": ["es2023"],

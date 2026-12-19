@@ -4,7 +4,7 @@
  * Exits non-zero with a list of violations.
  */
 import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
@@ -18,7 +18,16 @@ export const ALLOWED = {
     application: ['domain', 'motion', 'coach', 'ai'],
     persistence: ['domain', 'application'],
     ui: [],
+    // Native pose module (§10): only the app depends on it, never another package.
+    'pose-native': ['motion', 'application'],
 }
+/** Packages that may import React, React Native and Expo (rule 3). */
+const PLATFORM_PACKAGES = new Set(['ui', 'pose-native'])
+/**
+ * Directories of platform packages that must stay free of React Native anyway, so
+ * they run in plain Node tests (pose-native's raw-frame conversion and frame bus).
+ */
+const PLATFORM_FREE_DIRS = { 'pose-native': ['src/core'] }
 /** Packages that must stay free of I/O, wall-clock time and randomness. */
 const PURE = new Set(['domain', 'motion', 'coach', 'ai', 'application'])
 const IMPURE_PATTERNS = [
@@ -120,7 +129,15 @@ for (const pkg of readdirSync(packagesDir)) {
                     )
                 }
             }
-            if (pkg !== 'ui' && PLATFORM_IMPORT.test(spec)) {
+            const platformFree =
+                !PLATFORM_PACKAGES.has(pkg) ||
+                (PLATFORM_FREE_DIRS[pkg] ?? []).some((dir) =>
+                    relative(join(packagesDir, pkg), file)
+                        .split(sep)
+                        .join('/')
+                        .startsWith(`${dir}/`)
+                )
+            if (platformFree && PLATFORM_IMPORT.test(spec)) {
                 violations.push(`${rel}: imports platform module ${spec}`)
             }
             if (PURE.has(pkg) && NODE_IMPORT.test(spec) && !test) {

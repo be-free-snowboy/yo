@@ -96,7 +96,9 @@ Definition of done for the final gate:
 
 - [ ] `@yo/ui`: tokens, rings, circular timer, numerals, cards, buttons, controls.
 - [ ] Expo app: router tabs and modal flows, composition root, adapters, screens.
-- [ ] Native `yo-pose` module (Swift/Kotlin) + VisionCamera frame processor.
+- [ ] Native pose module `@yo/pose-native` (`packages/pose-native`, ADR 0010): Swift/Kotlin
+      MediaPipe plugin + VisionCamera frame processor. Written and unit-tested in Node;
+      compile and device verification pending (package README).
 - [ ] jest-expo component/screen tests; Maestro flows.
 
 ### Phase 8 — End-to-end proof · checkpoint `p8-e2e`
