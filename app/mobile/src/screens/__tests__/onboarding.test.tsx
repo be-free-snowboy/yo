@@ -57,7 +57,7 @@ describe('처음 시작 → 오늘', () => {
         expect(screen.getByTestId('today.start')).toBeTruthy()
     })
 
-    it('shows the use case error when rehabilitation is chosen without the notice', async () => {
+    it('holds the plan button until a rehabilitation user accepts the notice', async () => {
         const t = createTestContainer()
         await renderRouter(routes, {
             initialUrl: '/onboarding',
@@ -72,17 +72,9 @@ describe('처음 시작 → 오늘', () => {
         await fireEvent.press(screen.getByText('다음'))
         await fireEvent.press(screen.getByText('첫 주 플랜 만들기'))
 
-        expect(
-            await screen.findByText('재활 목적이면 안전 안내를 확인해 주세요.')
-        ).toBeTruthy()
-        expect(
-            screen.getByText('onboarding.medical_notice_required')
-        ).toBeTruthy()
+        // Disabled: the tap does nothing, and nothing is saved.
+        expect(screen.getByTestId('onboarding.create')).toBeDisabled()
         expect(await t.repos.profile.get()).toBeUndefined()
-        expect(t.haptics.events).toContainEqual({
-            kind: 'notify',
-            type: 'error',
-        })
 
         await fireEvent.press(screen.getByText('이해했어요'))
         await fireEvent.press(screen.getByText('첫 주 플랜 만들기'))

@@ -14,7 +14,9 @@ npx expo run:ios                       # development build (Xcode); Expo Go cann
 - Workspace packages are bundled from source through the `@yo/source` export condition
   (Metro `unstable_conditionNames`, the Jest environment in `jest/environment.js`).
 - `babel.config.js` lets TypeScript `declare` fields through (the domain entities use them).
-- The camera comes from `src/adapters/pose` — a placeholder until `@yo/pose-native` is
-  merged; then that file re-exports the package (see its header).
+- The camera comes from `src/adapters/pose`, which re-exports `@yo/pose-native`
+  (MediaPipe through VisionCamera). Jest swaps it for the package's pure `./core` and a
+  plain view (`jest.setup.ts`).
+- UI flows for a development build: [`.maestro/`](.maestro/README.md).
 - Reanimated 4.8.1 / Worklets 0.14.2 are newer than SDK 58's pins on purpose
   (`expo.install.exclude` in `package.json`).
