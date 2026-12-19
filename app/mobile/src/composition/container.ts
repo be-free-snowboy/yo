@@ -17,6 +17,8 @@ export interface DeviceServices {
     readonly cameraAvailable: boolean
     /** Opens the system sign-in sheet; `undefined` when the user closed it. */
     signIn(authorizeUrl: string): Promise<SignInRedirect | undefined>
+    /** The device's IANA time zone (onboarding stores it in the profile). */
+    timeZone(): string
     /** Free bytes on the device, when the platform reports it. */
     availableStorageBytes(): number | undefined
 }

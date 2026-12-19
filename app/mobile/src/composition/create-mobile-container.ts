@@ -26,6 +26,7 @@ import { openYoDatabase } from '../adapters/sqlite/open-yo-database'
 import { availableStorageBytes } from '../adapters/storage/expo-storage-status'
 import { IntlLocalTimeResolver } from '../adapters/time/intl-local-time-resolver'
 import { SystemClock } from '../adapters/time/system-clock'
+import { ZoneOffsets } from '../adapters/time/zone-offsets'
 import type { YoContainer } from './container'
 
 /**
@@ -84,6 +85,7 @@ export async function createMobileContainer(): Promise<
         device: {
             cameraAvailable: isPoseCameraAvailable(),
             signIn: (url) => authSession.open(url, OPENROUTER_CALLBACK_URL),
+            timeZone: ZoneOffsets.deviceTimeZone,
             availableStorageBytes,
         },
     })
