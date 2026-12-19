@@ -13,6 +13,7 @@ import type {
     LocalDate,
     MotionTemplate,
     ReadinessCheck,
+    Session,
     SetPiece,
     WeekPlan,
     Weekday,
@@ -44,12 +45,17 @@ export interface ComposedProgram {
      * counted by hand until it runs (an uncalibrated starter never counts a workout).
      */
     readonly trialRequired: readonly ExerciseId[]
+    /**
+     * Planned exercises left out because the pain light was red for them earlier in this
+     * plan week (P3, trial #4, F1): they wait for the weekly review, which removes them.
+     */
+    readonly painPaused: readonly ExerciseId[]
     readonly estimatedSeconds: number
 }
 
 type Reads = Pick<
     Repositories,
-    'plans' | 'setPieces' | 'exercises' | 'templates'
+    'plans' | 'setPieces' | 'exercises' | 'templates' | 'sessions'
 >
 
 /**
@@ -57,6 +63,10 @@ type Reads = Pick<
  * exercise (so an edit or a removed motion template applies at once), the counting mode
  * (camera only with a calibrated template), then the readiness adjustment (P2) and the
  * 5-minute version (P1). Goals are never rewritten here: only today's dose changes.
+ *
+ * Pain always wins (P3): an exercise whose latest session this plan week had a red light
+ * for it is not offered again before the weekly review takes it out, even though the
+ * plan still lists it. Red means stop, not "skip progression and carry on Wednesday".
  */
 export class SessionProgramComposer {
     private readonly assessor = new ReadinessAssessor()
@@ -76,12 +86,19 @@ export class SessionProgramComposer {
         const trialRequired: ExerciseId[] = []
         const day = request.planDay ?? date.weekday()
         const pieceIds = plan?.setPiecesOn(day) ?? []
+        const red = plan ? await this.redThisWeek(plan, date) : new Set()
+        const painPaused: ExerciseId[] = []
         const baseItems: ProgramItem[] = []
         const seen = new Set<ExerciseId>()
         for (const id of pieceIds) {
             const planned = await this.repos.setPieces.get(id)
             const exercise = planned && active.get(planned.exerciseId)
             if (!planned || !exercise || seen.has(exercise.id)) continue
+            if (red.has(exercise.id)) {
+                if (!painPaused.includes(exercise.id))
+                    painPaused.push(exercise.id)
+                continue
+            }
             const item = await this.itemFor(
                 exercise,
                 planned,
@@ -119,6 +136,7 @@ export class SessionProgramComposer {
             ...(assessment ? { assessment } : {}),
             minimal,
             trialRequired,
+            painPaused,
             estimatedSeconds: WorkoutProgram.estimateTotalSeconds(items),
         }
     }
@@ -150,6 +168,22 @@ export class SessionProgramComposer {
                 cameraAvailable && calibrated
             )
         )
+    }
+
+    /** Exercises whose latest session in the plan week (up to `date`) was red for them. */
+    private async redThisWeek(
+        plan: WeekPlan,
+        date: LocalDate
+    ): Promise<Set<ExerciseId>> {
+        const sessions = await this.repos.sessions.between(plan.weekStart, date)
+        const latest = new Map<ExerciseId, Session>()
+        for (const session of sessions)
+            for (const log of session.setLogs)
+                latest.set(log.exerciseId, session)
+        const out = new Set<ExerciseId>()
+        for (const [id, session] of latest)
+            if (session.lightFor(id) === 'red') out.add(id)
+        return out
     }
 
     private async templateOf(

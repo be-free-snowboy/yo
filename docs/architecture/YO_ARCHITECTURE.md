@@ -306,7 +306,9 @@ items: exercise, set piece, mode `camera | timer`). Phases:
   relaxes the morning comparison, never the green band. When the light is not green the
   app asks "어느 운동이 아팠나요?"; `Session.painfulExercises` scopes the light to those
   exercises (`Session.lightFor`), and an unanswered question applies it to the whole
-  session. An exercise removed for pain comes back at the recovery level after a
+  session. A red exercise is not offered again for the rest of that plan week (the
+  application lists it as `painPaused` on the 오늘 screen) — red means stop, not "skip
+  progression and carry on Wednesday" (trial #4, F1). An exercise removed for pain comes back at the recovery level after a
   pain-free week; if every exercise stopped, the review returns `restart` and the
   application builds a gentle week without them (never an empty week).
 - **Minimum session (P1).** `MinimumSessionBuilder` compresses today's plan into ≤ 5
@@ -498,7 +500,9 @@ stable codes (`app.not_onboarded`, `workout.nothing_today`, `review.stale`, …)
   catches up to the wall clock, logging timed sets that elapsed while the app was dead
   (invariant 6). The count of a camera or manual set in progress is saved as it changes
   (`workout.set_progress`); on restart that set ends with those reps at the moment the
-  count last changed, so a kill mid-set loses nothing. After every change it re-plans
+  count last changed — or, if the set was paused, at the pause, and the workout stays
+  paused — so a kill mid-set loses nothing (trial #4, A1). A count corrected back to zero
+  clears the saved row. After every change it re-plans
   voice cues, phase-end notifications
   (cancel by `PHASE_END_ID_PREFIX`) and the Live Activity; the camera runs only during
   camera work (one `CameraSetTracker` per set, one shared `InferenceRateMonitor`), and
@@ -523,7 +527,10 @@ stable codes (`app.not_onboarded`, `workout.nothing_today`, `review.stale`, …)
 - **Comeback.** When the due week's next week is already past (the user was away), the
   one review moves its proposal into the current week, from today (next week when no
   planned day is left), and deciding records the day as `plan.schedule_started_on`. The
-  user never reviews a string of empty weeks.
+  user never reviews a string of empty weeks. A review done late inside the proposed
+  week (after its first day) is handled the same way, so days that had no plan are never
+  counted as missed (trial #4, D1). The due week is found however long the user was away
+  (the search widens to the whole history; trial #4, C1).
 - **Archive.** `ArchiveExercise` takes an exercise out of today and every list at once
   (the last active one cannot go); the next review removes it from the plan with a
   stated reason, and its history stays for reports.

@@ -52,6 +52,14 @@ export interface TodayOverview {
     readonly reviewDue: boolean
     /** A workout was interrupted (app killed): offer to resume it. */
     readonly unfinishedSessionId?: SessionId
+    /**
+     * Planned today but held back: the pain light was red for them this week (P3). The
+     * screen says so ("통증 때문에 이번 주는 쉬어요") instead of leaving them out silently.
+     */
+    readonly painPaused: readonly {
+        readonly exerciseId: ExerciseId
+        readonly name: string
+    }[]
 }
 
 export interface TodayInput {
@@ -117,6 +125,11 @@ export class GetTodayOverview implements UseCase<TodayInput, TodayOverview> {
         const todays = sessions.filter((s) => s.date.equals(today))
         const trainedToday = todays.some((s) => s.setLogs.length > 0)
         const unfinished = await repos.sessions.unfinished()
+        const painPaused = []
+        for (const id of program.painPaused) {
+            const exercise = await repos.exercises.get(id)
+            painPaused.push({ exerciseId: id, name: exercise?.name ?? id })
+        }
         return Result.ok({
             date: today,
             ...(plan ? { planId: plan.id } : {}),
@@ -151,6 +164,7 @@ export class GetTodayOverview implements UseCase<TodayInput, TodayOverview> {
                 .map((s) => s.id),
             reviewDue: await this.reviews.isDue(today),
             ...(unfinished ? { unfinishedSessionId: unfinished.id } : {}),
+            painPaused,
         })
     }
 }

@@ -34,7 +34,7 @@ export class BuildMinimumSession implements UseCase<
         private readonly deps: {
             readonly repos: Pick<
                 Repositories,
-                'plans' | 'setPieces' | 'exercises' | 'templates'
+                'plans' | 'setPieces' | 'exercises' | 'templates' | 'sessions'
             >
             readonly clock: Clock
         }
