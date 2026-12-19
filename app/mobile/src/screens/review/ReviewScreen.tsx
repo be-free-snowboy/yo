@@ -1,5 +1,4 @@
 import type { ReviewDecision, ReviewProposal } from '@yo/application'
-import { asId } from '@yo/domain'
 import {
     Button,
     Card,
@@ -104,7 +103,7 @@ function ReviewContent({
         void action
             .run(() =>
                 app.editGoal.execute({
-                    exerciseId: asId<'Exercise'>(row.exerciseId),
+                    exerciseId: row.exerciseId,
                     sets,
                     ...(target ? { target: target.target } : {}),
                     effectiveFrom: proposal.weekStart,

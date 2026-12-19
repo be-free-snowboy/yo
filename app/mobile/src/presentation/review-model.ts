@@ -1,11 +1,11 @@
 import type { ReviewProposal } from '@yo/application'
-import type { Target } from '@yo/domain'
+import type { ExerciseId, Target } from '@yo/domain'
 import type { RingValues } from '@yo/ui'
 import { ko } from '../copy/ko'
 import { formatDose, formatShortDate, formatWeekdays } from './format'
 
 export interface DiffRow {
-    readonly exerciseId: string
+    readonly exerciseId: ExerciseId
     readonly name: string
     readonly before?: string
     readonly after: string

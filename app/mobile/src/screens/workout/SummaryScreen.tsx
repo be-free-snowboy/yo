@@ -1,10 +1,11 @@
 import type { PainAnswerResult } from '@yo/application'
-import { asId } from '@yo/domain'
+import { parseId, type SessionId } from '@yo/domain'
 import { Button, Card, StatTile, Stepper, YoText, useTheme } from '@yo/ui'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { ErrorNotice } from '../../components/ErrorNotice'
+import { InvalidRoute } from '../../components/InvalidRoute'
 import { Screen } from '../../components/Screen'
 import { useYo } from '../../composition/YoProvider'
 import { ko } from '../../copy/ko'
@@ -17,12 +18,20 @@ import { PainFollowUp } from './PainFollowUp'
  * pain right after (0–10). The answer lights the pain traffic light (P3).
  */
 export function SummaryScreen() {
+    const params = useLocalSearchParams<{ sessionId: string }>()
+    const id = parseId<'Session'>(params.sessionId ?? '')
+    return id.ok ? (
+        <Summary sessionId={id.value} />
+    ) : (
+        <InvalidRoute what="session" raw={params.sessionId} />
+    )
+}
+
+function Summary({ sessionId }: { readonly sessionId: SessionId }) {
     const app = useYo()
     const router = useRouter()
     const theme = useTheme()
     const action = useAction()
-    const params = useLocalSearchParams<{ sessionId: string }>()
-    const sessionId = asId<'Session'>(params.sessionId)
     const finished = (() => {
         const view = app.workout.view()
         return view?.sessionId === sessionId ? view.finished : undefined

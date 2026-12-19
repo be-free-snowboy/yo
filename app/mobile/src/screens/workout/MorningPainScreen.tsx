@@ -1,9 +1,10 @@
 import type { PainAnswerResult } from '@yo/application'
-import { asId } from '@yo/domain'
+import { parseId, type SessionId } from '@yo/domain'
 import { Button, Stepper, YoText } from '@yo/ui'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
 import { ErrorNotice } from '../../components/ErrorNotice'
+import { InvalidRoute } from '../../components/InvalidRoute'
 import { Screen } from '../../components/Screen'
 import { useYo } from '../../composition/YoProvider'
 import { ko } from '../../copy/ko'
@@ -17,10 +18,19 @@ import { Question } from './SummaryScreen'
  * red — so next week's goals stay safe (P3).
  */
 export function MorningPainScreen() {
+    const params = useLocalSearchParams<{ sessionId: string }>()
+    const id = parseId<'Session'>(params.sessionId ?? '')
+    return id.ok ? (
+        <MorningPain sessionId={id.value} />
+    ) : (
+        <InvalidRoute what="session" raw={params.sessionId} />
+    )
+}
+
+function MorningPain({ sessionId }: { readonly sessionId: SessionId }) {
     const app = useYo()
     const router = useRouter()
     const action = useAction()
-    const params = useLocalSearchParams<{ sessionId: string }>()
     const [pain, setPain] = useState(0)
     const [result, setResult] = useState<PainAnswerResult | undefined>(
         undefined
@@ -30,7 +40,7 @@ export function MorningPainScreen() {
         void action
             .run(() =>
                 app.morningPain.execute({
-                    sessionId: asId<'Session'>(params.sessionId),
+                    sessionId,
                     pain,
                 })
             )
