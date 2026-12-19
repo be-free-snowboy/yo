@@ -57,6 +57,22 @@ describe('trial #5 P8 — a movement the camera did not count is never dropped s
         expect((await t.app.workout.tick()).unwrap().rejected).toBeUndefined()
     })
 
+    it('offers no +1 for a lone first rep that no second rep confirmed (M8)', async () => {
+        const { t, t0 } = await cameraSet()
+        const shown = new Set<string>()
+        for (const frame of stepUps()
+            .still(6000)
+            .reps(1, 2000)
+            .still(8000)
+            .frames(t0)) {
+            feed(t, [frame])
+            const reason = t.app.workout.view()?.rejected?.reason
+            if (reason) shown.add(reason)
+        }
+        expect(t.app.workout.view()?.count).toBe(0)
+        expect([...shown]).toEqual([])
+    })
+
     it('+1 counts it and takes the notice away', async () => {
         const { t, t0 } = await cameraSet()
         feed(t, stepUps().reps(2, 2000).reps(1, 500).still(300).frames(t0))

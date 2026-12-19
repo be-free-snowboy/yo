@@ -924,8 +924,11 @@ export class WorkoutSessionService {
                 outOfFrame()
             // A movement the camera did not count is never dropped silently (P8): the
             // screen offers +1, and "화면 안으로 들어와 주세요" when it was out of frame.
+            // A lone, unconfirmed first rep is left out: it is most often noise while the
+            // user stands still (M8), and a "+1" offer there would invite an invented rep.
             if (
                 event.type === 'rejected' &&
+                event.reason !== 'unconfirmed' &&
                 camera.tracker.isActive &&
                 !camera.tracker.isTapCounting
             ) {
