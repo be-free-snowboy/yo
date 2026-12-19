@@ -15,6 +15,7 @@ import {
     useCameraPermission,
     useFrameOutput,
     type Frame,
+    type InterruptionReason,
 } from 'react-native-vision-camera'
 import { scheduleOnRN } from 'react-native-worklets'
 import { defaultPoseBus } from '../core/pose-source'
@@ -124,6 +125,15 @@ export function PoseCameraView({ style, testID }: PoseCameraViewProps) {
         setCameraFailed(false)
         bus.clearIssue('cameraUnavailable')
     }, [])
+    // An interruption (another app has the camera, system pressure) keeps the camera
+    // mounted so it resumes by itself; going to the background is not a problem.
+    const onInterruptionStarted = useCallback((reason: InterruptionReason) => {
+        if (reason !== 'video-device-not-available-in-background')
+            bus.reportIssue('cameraUnavailable')
+    }, [])
+    const onInterruptionEnded = useCallback(() => {
+        bus.clearIssue('cameraUnavailable')
+    }, [])
 
     const containerStyle = [styles.container, style]
     if (!permission.hasPermission) {
@@ -160,8 +170,8 @@ export function PoseCameraView({ style, testID }: PoseCameraViewProps) {
                     outputs={outputs}
                     onError={onError}
                     onStarted={onStarted}
-                    onInterruptionStarted={onError}
-                    onInterruptionEnded={onStarted}
+                    onInterruptionStarted={onInterruptionStarted}
+                    onInterruptionEnded={onInterruptionEnded}
                 />
             </View>
             {issue && issue !== 'permissionDenied' ? (
