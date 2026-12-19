@@ -125,13 +125,15 @@ export class WeeklyFeedbackComposer {
             'deload',
             'switchEasier',
         ]
+        // Rule-engine changes first; a held goal that changed shape (user edit, template
+        // removed) comes after them (trial #3).
+        const rank = (d: GoalDiff) => {
+            const i = order.indexOf(d.decision.action)
+            return i === -1 ? order.length : i
+        }
         const changed = review.diffs
             .filter((d) => d.changed)
-            .toSorted(
-                (a, b) =>
-                    order.indexOf(a.decision.action) -
-                    order.indexOf(b.decision.action)
-            )
+            .toSorted((a, b) => rank(a) - rank(b))
         const first = changed[0]
         return first
             ? changeSentence(first)
@@ -193,7 +195,15 @@ export function changeSentence(diff: GoalDiff): string {
             return `다음 주에는 ${name} ${josa(changePhrase(diff), '으로/로')} 올려요.`
         case 'decrease':
             return `다음 주에는 ${name} ${josa(changePhrase(diff), '으로/로')} 맞춰요.`
-        default:
-            return `다음 주에는 ${name} ${josa(changePhrase(diff), '으로/로')} 해요.`
+        default: {
+            // A held goal: unchanged, a user's own edit, or a reps goal turned into a
+            // timed one. Never "…변경으로 해요" or "유지로 해요" (trial #3).
+            const phrase = changePhrase(diff)
+            if (phrase === '유지')
+                return `다음 주에도 ${name} 같은 목표로 해요.`
+            if (phrase.endsWith('변경'))
+                return `다음 주에는 ${object} ${phrase.slice(0, -'변경'.length).trimEnd()} 바꿔요.`
+            return `다음 주에는 ${name} ${josa(phrase, '으로/로')} 해요.`
+        }
     }
 }
