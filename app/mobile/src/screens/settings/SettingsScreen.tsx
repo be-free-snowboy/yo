@@ -1,4 +1,12 @@
-import { Result, type Weekday } from '@yo/domain'
+import {
+    BODY_AREAS,
+    EQUIPMENT,
+    Result,
+    WEEKDAYS,
+    type BodyArea,
+    type Equipment,
+    type Weekday,
+} from '@yo/domain'
 import {
     InsetGroupedList,
     ListRow,
@@ -8,6 +16,7 @@ import {
 } from '@yo/ui'
 import { useRouter } from 'expo-router'
 import { View } from 'react-native'
+import { ChoiceChips } from '../../components/ChoiceChips'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { LoadingState } from '../../components/LoadingState'
 import { Screen } from '../../components/Screen'
@@ -19,6 +28,13 @@ import { useQuery } from '../../hooks/useQuery'
 import { Routes } from '../../navigation/routes'
 
 const WEEK_STARTS: readonly Weekday[] = ['mon', 'sun']
+
+/** The list with `value` added or removed. */
+function toggle<T>(list: readonly T[], value: T): T[] {
+    return list.includes(value)
+        ? list.filter((v) => v !== value)
+        : [...list, value]
+}
 
 /**
  * 설정 (spec "화면과 사용자 흐름"): 음성, AI 연결, 백업 내보내기/가져오기, 저장 공간 상태 — plus
@@ -52,6 +68,9 @@ export function SettingsScreen() {
     const update = (change: {
         voiceEnabled?: boolean
         weekStartsOn?: Weekday
+        availableDays?: readonly Weekday[]
+        equipment?: readonly Equipment[]
+        soreAreas?: readonly BodyArea[]
     }) =>
         void action
             .run(() => app.updatePreferences.execute(change))
@@ -86,6 +105,69 @@ export function SettingsScreen() {
                         />
                     }
                 />
+            </InsetGroupedList>
+            <InsetGroupedList
+                header={ko.settings.conditions}
+                footer={ko.settings.conditionsHint}
+            >
+                <View
+                    style={{ padding: theme.spacing.lg, gap: theme.spacing.md }}
+                >
+                    <YoText variant="subheadline">{ko.settings.days}</YoText>
+                    <ChoiceChips
+                        mode="multiple"
+                        accessibilityLabel={ko.settings.days}
+                        choices={WEEKDAYS.map((day) => ({
+                            value: day,
+                            label: ko.weekdays[day],
+                            detail: ko.weekdaysLong[day],
+                        }))}
+                        selected={preferences.availableDays}
+                        onToggle={(day) =>
+                            update({
+                                availableDays: toggle(
+                                    preferences.availableDays,
+                                    day
+                                ),
+                            })
+                        }
+                        testID="settings.days"
+                    />
+                    <YoText variant="subheadline">
+                        {ko.settings.equipment}
+                    </YoText>
+                    <ChoiceChips
+                        mode="multiple"
+                        accessibilityLabel={ko.settings.equipment}
+                        choices={EQUIPMENT.map((item) => ({
+                            value: item,
+                            label: ko.onboarding.equipment[item],
+                        }))}
+                        selected={preferences.equipment}
+                        onToggle={(item) =>
+                            update({
+                                equipment: toggle(preferences.equipment, item),
+                            })
+                        }
+                    />
+                    <YoText variant="subheadline">
+                        {ko.settings.soreAreas}
+                    </YoText>
+                    <ChoiceChips
+                        mode="multiple"
+                        accessibilityLabel={ko.settings.soreAreas}
+                        choices={BODY_AREAS.map((area) => ({
+                            value: area,
+                            label: ko.onboarding.sore[area],
+                        }))}
+                        selected={preferences.soreAreas}
+                        onToggle={(area) =>
+                            update({
+                                soreAreas: toggle(preferences.soreAreas, area),
+                            })
+                        }
+                    />
+                </View>
             </InsetGroupedList>
             <InsetGroupedList header={ko.settings.planning}>
                 <ListRow

@@ -312,6 +312,11 @@ export const ko = {
         storageUnknown: '확인할 수 없음',
         lastBackup: (when: string) => `마지막 백업 ${when}`,
         noBackup: '아직 백업이 없어요',
+        conditions: '내 운동 조건',
+        conditionsHint: '바꾸면 다음 주 계획부터 반영돼요.',
+        days: '운동할 수 있는 요일',
+        equipment: '가진 기구',
+        soreAreas: '아픈 부위',
         about: '안내',
         privacy:
             '영상은 기기 밖으로 나가지 않고 저장하지도 않아요. AI에는 요약 수치와 통증 신호등 색만 보내요.',

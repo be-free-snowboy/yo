@@ -55,6 +55,19 @@ describe('설정', () => {
         )
     })
 
+    it('changes the available days (applied from the next plan)', async () => {
+        const t = await settingsApp()
+        expect(
+            screen.getByText('바꾸면 다음 주 계획부터 반영돼요.')
+        ).toBeTruthy()
+        await fireEvent.press(screen.getByLabelText('화, 화요일'))
+        await waitFor(async () =>
+            expect((await t.repos.profile.get())?.availableDays).toContain(
+                'tue'
+            )
+        )
+    })
+
     it('exports a backup through the share sheet and restores one after confirmation', async () => {
         const t = await settingsApp()
         await fireEvent.press(screen.getByText('백업 내보내기/가져오기'))
