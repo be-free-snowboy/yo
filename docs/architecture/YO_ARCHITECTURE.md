@@ -454,22 +454,67 @@ All of time, randomness, sleeping, hashing, HTTP and secrets enter through ports
 
 ## 10. Mobile app (`app/mobile`) and design system (`packages/ui`)
 
-- **Stack.** Expo SDK 58 (React Native 0.88, New Architecture), Expo Router, TypeScript,
-  Reanimated 4 (latest) + react-native-worklets, react-native-svg, VisionCamera v5
-  (Nitro), expo-sqlite, expo-audio (background playback, lock-screen controls on
-  Android), expo-notifications, expo-secure-store, expo-keep-awake, expo-widgets (Live
-  Activity), expo-file-system + expo-sharing (backup). Move to SDK 59 when it is stable.
+- **Stack.** Expo SDK 58 (React Native 0.88, New Architecture), Expo Router (native
+  stacks and native tabs), TypeScript, Reanimated 4.8.1 + react-native-worklets 0.14.2
+  (newer than SDK 58's pins, kept on purpose through `expo.install.exclude`),
+  react-native-svg, expo-sqlite, expo-audio (background playback, lock-screen session on
+  Android), expo-notifications, expo-secure-store, expo-keep-awake, expo-widgets + `@expo/ui`
+  (Live Activity), expo-file-system (files and its document picker) + expo-sharing
+  (backup), expo-haptics, expo-crypto (UUID v7 and PKCE randomness, SHA-256) and
+  expo-web-browser (OpenRouter sign-in sheet). Camera and pose come from `@yo/pose-native`
+  (VisionCamera v5, built separately). Every version is pinned exactly. Move to SDK 59
+  when it is stable.
 - **Design language: Apple Fitness.** Black background, large rounded numerals, the
   three rings (move red `#FA114F`, exercise green `#92E82A`, stand blue `#1EEAEF`
   families), cards on `#1C1C1E`, SF-style system font, haptics on every commit action,
-  native navigation (large titles, swipe back, sheets). All of it lives in `@yo/ui` and
-  is consumed by the app as a component library.
-- **Tabs.** 오늘 (Today), 운동 (Exercises), 리포트 (Report), 설정 (Settings), with
-  modal flows for onboarding, readiness, camera run, timer run, session summary, motion
-  enrollment, weekly review and AI connection.
-- **Composition root.** `app/mobile/src/composition` builds adapters → repositories →
-  use cases once, and exposes them through a React context. Screens call use cases,
-  never adapters.
+  native navigation (large titles that collapse, swipe back, form sheets, full-screen
+  modals). All of it lives in `@yo/ui` and is consumed by the app as a component library;
+  the few app-level compositions (`ChoiceChips`, `TextField`, `GoalEditor`,
+  `RingSummary`, `Screen`) are built from `@yo/ui` primitives.
+- **Navigation (`app/`, Expo Router).** Native tabs 오늘 · 운동 · 리포트 · 설정, each a native
+  stack with a large title (exercise detail, calendar day, AI 연결, 백업 and 실행 계획 are
+  pushed with swipe back). Modal flows on the root stack: 처음 시작 and the workout run
+  and summary as full-screen modals without swipe-to-dismiss, the readiness check and
+  the next-morning pain question as form sheets, 주간 리뷰, 운동 등록 and 동작 등록 as
+  modals. Route files only re-export screens from `src/screens`.
+- **Layout of `app/mobile/src`.**
+
+    | Folder         | Contents                                                                                                                                                                                                                          |
+    | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+    | `composition`  | `createMobileContainer` (the composition root), `YoProvider` (context: use cases, device services, theme, haptics), `AppBootstrap` (builds once, shows a retryable start-up error), `StartupEffects` (reminders, workout resume). |
+    | `adapters`     | Every device port, one folder each (below). The only code that imports a native module (checked).                                                                                                                                 |
+    | `screens`      | One folder per feature; screens call use cases through `useYo()` and render `@yo/ui`.                                                                                                                                             |
+    | `presentation` | Pure mappers from use-case results to UI props (`toTodayModel`, `toWorkoutModel`, `toReviewModel` …) and formatters — no rules, only wording.                                                                                     |
+    | `hooks`        | `useQuery` (reads; newest load wins), `useAction` (commits: pending, error, success/error haptic), `useWorkout` (subscribes to the session, ticks, foreground catch-up), `useFocusReload`.                                        |
+    | `copy`         | All Korean copy (`ko.ts`, spec wording) and `errorMessage(code)` for every stable error code.                                                                                                                                     |
+    | `navigation`   | Route table and the native-stack options.                                                                                                                                                                                         |
+    | `testing`      | `createTestContainer` (the composition over `createTestApplication`) for screen tests.                                                                                                                                            |
+
+- **Composition root.** `src/composition/create-mobile-container.ts` opens and migrates
+  the database, builds every adapter and calls `createYoApplication` exactly once; the
+  result reaches screens through `YoProvider`. Screens call use cases, never adapters;
+  their only device needs (`DeviceServices`: camera present, sign-in sheet, time zone,
+  free storage) are capabilities without rules. `scripts/check-architecture.mjs` enforces
+  that native modules are imported only under `src/adapters`, that screens import no
+  adapter (except the camera preview view) and no `@yo/persistence`, and that no package
+  depends on the app.
+- **Adapters.**
+
+    | Port                             | Adapter                                                                                                                                                                                                                                                                     |
+    | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+    | `SqlDatabase`                    | `ExpoSqliteDriver` under persistence's `SerializedDatabase` (same serialization and nested transactions as tests); `openYoDatabase` runs `MigrationRunner(YO_MIGRATIONS)` before anything else.                                                                             |
+    | `Clock`                          | `SystemClock`: device time, today in the device's zone (`Intl`).                                                                                                                                                                                                            |
+    | `LocalTimeResolver`              | `IntlLocalTimeResolver`: gap → moved forward, overlap → first occurrence.                                                                                                                                                                                                   |
+    | `IdGenerator`                    | `UuidV7IdGenerator` (`<prefix>-<UUID v7>`, time-sortable) on `expo-crypto` randomness.                                                                                                                                                                                      |
+    | `AudioCuePlayer`                 | `ExpoAudioCuePlayer`: clips by id from the generated asset map, `CueQueue` (high priority drops queued normal cues, missing clips skipped) and `CueTimeline` (absolute instants, stale cues dropped); a silent loop keeps the audio session alive while cues are scheduled. |
+    | `NotificationScheduler`          | `ExpoNotificationScheduler`: application ids, cancel by id prefix, Android channels, set-end alerts hidden in the foreground (the voice says it).                                                                                                                           |
+    | `LiveActivity`                   | iOS: `IosLiveActivity` over expo-widgets (`Text timerInterval` counts down natively). Android: an ongoing silent notification naming the phase end time. Elsewhere: no-op.                                                                                                  |
+    | `KeepAwake`, `SecretStore`       | expo-keep-awake; expo-secure-store with `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY` (keys never leave the device).                                                                                                                                                                |
+    | `BackupStore`, `BackupFiles`     | persistence's `SqliteBackupStore`; `ExpoBackupFiles` (Documents/backups, share sheet, system picker).                                                                                                                                                                       |
+    | `LlmClientFactory`, OpenRouter   | `YoLlmClientFactory` over `@yo/ai`'s clients (`fetch` for Anthropic's SDK, `FetchHttpClient` + `RetryPolicy` for the others); `OpenRouterAuth` with `expo-crypto` PKCE and the system sign-in sheet.                                                                        |
+    | haptics (`@yo/ui` `HapticsPort`) | `ExpoHaptics`.                                                                                                                                                                                                                                                              |
+    | `PoseSource`, camera view        | `src/adapters/pose`: the single import point of `@yo/pose-native` (`createPoseSource`, `PoseCameraView`).                                                                                                                                                                   |
+
 - **Native pose module.** The workspace package `packages/pose-native`
   (`@yo/pose-native`, ADR 0010), so the boundary is tested and versioned on its own;
   the app depends on it and adds its config plugin. See its README.
@@ -500,6 +545,25 @@ All of time, randomness, sleeping, hashing, HTTP and secrets enter through ports
       SHA-256 verified, never committed) in the iOS bundle and Android assets. MediaPipe
       comes from CocoaPods `MediaPipeTasksVision` and Maven
       `com.google.mediapipe:tasks-vision` through autolinking.
+- **Workout screens.** Read from 2–3 m: the timer screen is a full-screen `CircularTimer`
+  (work green, rest blue, paused grey); the camera screen shows the preview while the
+  pose source runs, a count about half the screen high, set m/n and the tracking status
+  (인식 중 · 몸이 화면 밖 · 속도 부족 · 카메라 카운트가 불안정해요). Long-press anywhere pauses, a
+  double long-press skips, every control is ≥ 64 pt, and hand counting turns the whole
+  count area into one tap target. `useWorkout` ticks the service (timed phases and the
+  10 Hz monitor) and catches up whenever the app returns to the foreground.
+- **Voice clips (ADR 0005).** `scripts/render-voice-clips.mjs` builds the clip manifest
+  from `KoreanCueCatalog.manifest` over the exercise library and every schedulable
+  amount (seconds 5–120 by 1, then by 5 to 600; reps 1–99; rests by 5 s, then 15 s),
+  writes `assets/voice/manifest.json`, synthesizes the two sound effects (`sfx.tick`,
+  `sfx.silence`), renders speech with macOS `say -v Yuna` when available (never a remote
+  service) and regenerates the asset map `src/adapters/audio/voice-clip-assets.ts`.
+  Exercises the user creates have no name clip; that cue plays without the name.
+- **Tests.** jest-expo + Testing Library: screen flows rendered through Expo Router's
+  `renderRouter` with `createTestContainer` (onboarding, today, readiness → timer workout
+  → summary and pain light, tap-counted workout, weekly review accept and edit,
+  settings/backup/AI), plus adapter and presenter unit tests. Native behaviour (Live
+  Activity, background audio, notifications, camera) is verified on devices only.
 
 ## 11. Application layer (`@yo/application`)
 
