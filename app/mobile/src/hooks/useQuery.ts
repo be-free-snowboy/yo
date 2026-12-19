@@ -48,7 +48,6 @@ export function useQuery<T>(
         return () => {
             generation.current++
         }
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- callers pass deps
     }, deps)
 
     return { ...state, reload: run }

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Enforces the dependency rule and purity rules of docs/architecture/YO_ARCHITECTURE.md §1.1.
+ * Enforces the dependency rule and purity rules of docs/architecture/YO_ARCHITECTURE.md §1.1,
+ * and for the apps under app/ the composition rules of §10 (adapters only in adapters/).
  * Exits non-zero with a list of violations.
  */
 import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs'
@@ -60,6 +61,20 @@ function* walk(dir) {
         } else if (/\.(ts|tsx)$/.test(entry) && !entry.endsWith('.d.ts'))
             yield path
     }
+}
+
+/** Apps under `app/`: they may use every package; no package may depend on them. */
+const APPS = {
+    mobile: {
+        dir: 'app/mobile',
+        /** Native platform modules: only adapters (and the Expo config) touch them. */
+        adapterOnly:
+            /^(expo-(sqlite|audio|notifications|secure-store|keep-awake|widgets|file-system|sharing|haptics|crypto|web-browser)|@expo\/ui)(\/|$)/,
+        adapters: 'app/mobile/src/adapters/',
+        composition: 'app/mobile/src/composition/',
+        /** The one adapter a screen mounts: the camera preview (`PoseCameraView`). */
+        viewAdapters: ['adapters/pose'],
+    },
 }
 
 const isTestFile = (path) =>
@@ -136,6 +151,103 @@ for (const pkg of readdirSync(packagesDir)) {
             }
         }
     }
+}
+
+// ── Apps ────────────────────────────────────────────────────────────────────
+const packageNames = new Set(Object.keys(ALLOWED))
+for (const [app, rules] of Object.entries(APPS)) {
+    const dir = join(root, rules.dir)
+    if (!existsSync(dir)) continue
+    const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+    for (const dep of Object.keys({
+        ...manifest.dependencies,
+        ...manifest.devDependencies,
+    }).filter((d) => d.startsWith('@yo/'))) {
+        if (!packageNames.has(dep.slice(4)))
+            violations.push(
+                `${rules.dir}/package.json: unknown workspace package ${dep}`
+            )
+    }
+    for (const sub of ['src', 'app']) {
+        if (!existsSync(join(dir, sub))) continue
+        for (const file of walk(join(dir, sub))) {
+            const rel = relative(root, file).split('\\').join('/')
+            // Comments may show example imports (the pose placeholder's merge note).
+            const text = readFileSync(file, 'utf8')
+                .replace(/\/\*[\s\S]*?\*\//g, '')
+                .replace(/^\s*\/\/.*$/gm, '')
+            const test = isTestFile(file)
+            const inAdapters = rel.startsWith(rules.adapters)
+            const inComposition = rel.startsWith(rules.composition)
+            for (const match of text.matchAll(
+                /(?:import|export)[^'"]*?from\s+['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]\s*\)/g
+            )) {
+                const spec = match[1] ?? match[2]
+                if (spec.startsWith('@yo/')) {
+                    const [target, subpath] = spec.slice(4).split('/')
+                    if (target === app)
+                        violations.push(
+                            `${rel}: imports its own package by name`
+                        )
+                    else if (!packageNames.has(target))
+                        violations.push(
+                            `${rel}: imports unknown package ${spec}`
+                        )
+                    else if (
+                        subpath === 'testing' &&
+                        !test &&
+                        !rel.includes('/src/testing/')
+                    )
+                        violations.push(`${rel}: imports ${spec} outside tests`)
+                    // Screens call use cases; storage is wired by the composition root only.
+                    if (
+                        target === 'persistence' &&
+                        !inAdapters &&
+                        !inComposition
+                    )
+                        violations.push(
+                            `${rel}: imports @yo/persistence outside adapters/composition`
+                        )
+                }
+                if (rules.adapterOnly.test(spec) && !inAdapters && !test)
+                    violations.push(
+                        `${rel}: imports platform module ${spec} outside ${rules.adapters}`
+                    )
+                const adapterImport =
+                    /(^|\/)adapters\//.test(spec) && spec.startsWith('.')
+                if (
+                    adapterImport &&
+                    !inAdapters &&
+                    !inComposition &&
+                    !test &&
+                    !rules.viewAdapters.some((allowed) =>
+                        spec.endsWith(allowed)
+                    )
+                )
+                    violations.push(
+                        `${rel}: imports adapter ${spec} (screens use use cases; only the composition root builds adapters)`
+                    )
+            }
+        }
+    }
+}
+// No package may depend on an app.
+for (const pkg of readdirSync(packagesDir)) {
+    const path = join(packagesDir, pkg, 'package.json')
+    if (!existsSync(path)) continue
+    const manifest = JSON.parse(readFileSync(path, 'utf8'))
+    for (const app of Object.keys(APPS))
+        if (
+            `@yo/${app}` in
+            {
+                ...manifest.dependencies,
+                ...manifest.devDependencies,
+                ...manifest.peerDependencies,
+            }
+        )
+            violations.push(
+                `packages/${pkg}/package.json: may not depend on the app @yo/${app}`
+            )
 }
 
 if (violations.length > 0) {

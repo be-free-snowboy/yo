@@ -10,12 +10,13 @@
  *
  * @param {import('@babel/core').ConfigAPI} api
  */
+const typescript = (isTSX) => [
+    '@babel/plugin-transform-typescript',
+    { isTSX, allowNamespaces: true, allowDeclareFields: true },
+]
+
 module.exports = function config(api) {
     api.cache(true)
-    const typescript = (isTSX) => [
-        '@babel/plugin-transform-typescript',
-        { isTSX, allowNamespaces: true, allowDeclareFields: true },
-    ]
     return {
         presets: ['babel-preset-expo'],
         overrides: [

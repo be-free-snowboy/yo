@@ -32,7 +32,10 @@ const VOICE = 'Yuna'
 
 /** Every amount the app can schedule (seconds goals, rests) gets its own clip. */
 const range = (from, to, step = 1) =>
-    Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i) => from + i * step)
+    Array.from(
+        { length: Math.floor((to - from) / step) + 1 },
+        (_, i) => from + i * step
+    )
 
 async function load(path) {
     const { module } = await runnerImport(join(root, path), {
@@ -41,7 +44,9 @@ async function load(path) {
         logLevel: 'error',
         // Inline the workspace packages from their TypeScript sources.
         environments: {
-            inline: { resolve: { noExternal: true, conditions: ['@yo/source'] } },
+            inline: {
+                resolve: { noExternal: true, conditions: ['@yo/source'] },
+            },
         },
     })
     return module
@@ -64,14 +69,18 @@ async function buildManifest() {
             ...seconds.map((s) => ({ type: 'time', seconds: s })),
             ...reps.map((r) => ({ type: 'reps', reps: r })),
         ],
-        restSeconds: [...new Set([...range(5, 180, 5), ...range(195, 600, 15)])],
+        restSeconds: [
+            ...new Set([...range(5, 180, 5), ...range(195, 600, 15)]),
+        ],
         maxSets: limits.sets.max,
         maxReps: 99,
         secondsLeft: [coach.VOICE_PLAN_DEFAULTS.secondsLeft],
         maxPlannedSets: 60,
     })
     return Object.fromEntries(
-        clips.map((c) => [c.id, c.text]).toSorted(([a], [b]) => a.localeCompare(b))
+        clips
+            .map((c) => [c.id, c.text])
+            .toSorted(([a], [b]) => a.localeCompare(b))
     )
 }
 
@@ -79,7 +88,10 @@ async function buildManifest() {
 function wav(samples, rate = 22050) {
     const data = Buffer.alloc(samples.length * 2)
     samples.forEach((s, i) =>
-        data.writeInt16LE(Math.round(Math.max(-1, Math.min(1, s)) * 32767), i * 2)
+        data.writeInt16LE(
+            Math.round(Math.max(-1, Math.min(1, s)) * 32767),
+            i * 2
+        )
     )
     const header = Buffer.alloc(44)
     header.write('RIFF', 0)
@@ -105,13 +117,22 @@ function writeEffects() {
         return 0.6 * envelope * Math.sin(2 * Math.PI * 1320 * t)
     })
     writeFileSync(join(clipsDir, 'sfx.tick.wav'), wav(tick, rate))
-    writeFileSync(join(clipsDir, 'sfx.silence.wav'), wav(new Array(rate).fill(0), rate))
+    writeFileSync(
+        join(clipsDir, 'sfx.silence.wav'),
+        wav(
+            Array.from({ length: rate }, () => 0),
+            rate
+        )
+    )
 }
 
 function hasSay() {
     if (process.platform !== 'darwin') return false
     const voices = spawnSync('say', ['-v', '?'], { encoding: 'utf8' })
-    return voices.status === 0 && voices.stdout.split('\n').some((l) => l.startsWith(VOICE))
+    return (
+        voices.status === 0 &&
+        voices.stdout.split('\n').some((l) => l.startsWith(VOICE))
+    )
 }
 
 function render(manifest) {
@@ -143,7 +164,9 @@ function writeAssetModule() {
     const files = readdirSync(clipsDir)
         .filter((f) => /\.(m4a|wav)$/.test(f))
         .toSorted()
-    const from = relative(join(assetModule, '..'), clipsDir).split('\\').join('/')
+    const from = relative(join(assetModule, '..'), clipsDir)
+        .split('\\')
+        .join('/')
     const lines = files.map((file) => {
         const id = file.replace(/\.(m4a|wav)$/, '')
         return `    '${id}': require('${from}/${file}'),`
@@ -178,7 +201,9 @@ writeEffects()
 const { say, missing } = render(manifest)
 const listed = writeAssetModule()
 const total = Object.keys(manifest).length
-console.log(`manifest: ${total} speech clips → ${relative(root, join(voiceDir, 'manifest.json'))}`)
+console.log(
+    `manifest: ${total} speech clips → ${relative(root, join(voiceDir, 'manifest.json'))}`
+)
 console.log(`asset map: ${listed} files → ${relative(root, assetModule)}`)
 if (missing.length > 0) {
     console.log(
