@@ -4,6 +4,8 @@ import {
     SetActivityDetector,
     type ActivityEvent,
     type ActivityOptions,
+    ACTIVITY_DEFAULTS,
+    NOISE_WINDOW_MS,
 } from '../activity/set-activity-detector'
 import {
     InferenceRateMonitor,
@@ -58,9 +60,12 @@ const DEFAULTS: CameraSetOptions = {
     activity: {},
     rate: {},
     startOnFirstRep: true,
-    stillCalibrationMs: 600,
-    minRestMargin: 3.2,
+    stillCalibrationMs: 1000,
+    minRestMargin: 1.3,
 }
+
+/** Rest noise σ multiples still read as rest by the activity detector. */
+const ACTIVITY_REST_SIGMAS = 2.5
 
 export interface CameraSetDeps {
     /**
@@ -97,6 +102,8 @@ export class CameraSetTracker {
     private readonly rate: InferenceRateMonitor
     private offset = 0
     private fallenBack: boolean
+    /** Rest noise σ (signal level) measured when rest was first known. */
+    private restNoise = 0
     private startedAt: number | undefined
     private stoppedAt: number | undefined
 
@@ -166,7 +173,7 @@ export class CameraSetTracker {
                 const unreliable = this.checkRestNoise(
                     0,
                     t,
-                    this.activity.recentNoise(t, 1000)
+                    this.activity.levelNoise(t, NOISE_WINDOW_MS)
                 )
                 if (unreliable) {
                     events.push(unreliable)
@@ -203,15 +210,22 @@ export class CameraSetTracker {
             value: calibrated ? result.value : result.smoothedRaw,
             raw: result.smoothedRaw,
             atRest: calibrated
-                ? result.value !== null &&
-                  this.counting.isRestValue(result.value)
+                ? result.value !== null && this.isRestForActivity(result.value)
                 : result.smoothedRaw !== null,
             reps: this.isActive ? result.count - this.offset : 0,
         }
         for (const e of this.activity.update(sample)) {
             if (e.type === 'ready') {
                 this.counting.calibrateBaseline(e.restValue)
-                const unreliable = this.checkRestNoise(e.restValue, e.at)
+                const unreliable = this.checkRestNoise(
+                    e.restValue,
+                    e.at,
+                    this.activity.levelNoise(
+                        e.at,
+                        this.options.activity.readyHoldMs ??
+                            ACTIVITY_DEFAULTS.readyHoldMs
+                    )
+                )
                 if (unreliable) {
                     events.push(e, unreliable)
                     return events
@@ -231,7 +245,12 @@ export class CameraSetTracker {
             )
             if (rest !== null) {
                 this.counting.calibrateBaseline(rest.restRaw)
-                const unreliable = this.checkRestNoise(rest.restRaw, t)
+                const unreliable = this.checkRestNoise(
+                    rest.restRaw,
+                    t,
+                    // Only the still window itself is known to be rest.
+                    this.activity.levelNoise(t, this.options.stillCalibrationMs)
+                )
                 if (unreliable) events.push(unreliable)
             }
         }
@@ -332,13 +351,28 @@ export class CameraSetTracker {
     }
 
     /** Falls back to taps when rest noise reaches too close to the near threshold. */
+    /**
+     * Rest as the activity detector sees it: the counter's rest region, widened on a
+     * noisy camera to the measured rest noise (height signals, relative to rest), so
+     * standing still reads as still and the set stops by itself instead of collecting
+     * phantom reps (trial #4, M8). Counting itself keeps the template's thresholds.
+     */
+    private isRestForActivity(value: number): boolean {
+        if (this.counting.isRestValue(value)) return true
+        return (
+            this.counting.usesBaseline &&
+            Math.abs(value) <= ACTIVITY_REST_SIGMAS * this.restNoise
+        )
+    }
+
     private checkRestNoise(
         restRaw: number,
         at: number,
-        noise = this.activity.noiseEstimate
+        noise: number
     ): Extract<TrackerEvent, { type: 'unreliable' }> | undefined {
         if (this.fallenBack) return undefined
         if (!(noise > 0)) return undefined
+        this.restNoise = Math.max(this.restNoise, noise)
         const near =
             this.spec.restSide === 'low'
                 ? this.spec.thresholds.low

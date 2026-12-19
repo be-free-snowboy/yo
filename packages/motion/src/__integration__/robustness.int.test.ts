@@ -388,7 +388,7 @@ describe('m8 — starter calibration matrix (box × torso × noise)', () => {
      * Trial #3, m8 residue: the full set through `CameraSetTracker` with 9 s of rest
      * before and after, so rest noise is exercised. Each case either refuses to calibrate
      * (the app asks for a new trial), falls back to tap counting (rest noise too close to
-     * the threshold), or counts the 15 reps (one missed at most, never an invented one)
+     * the threshold), or counts the 15 reps (two missed at most, never an invented one)
      * and stops by itself once the user rests.
      */
     const tracked: [number, number, number][] = []
@@ -439,7 +439,9 @@ describe('m8 — starter calibration matrix (box × torso × noise)', () => {
                 )
                 const honest = fellBack
                     ? result.countedBy === 'manual' && result.achieved === 0
-                    : result.achieved >= 14 && result.achieved <= 15 && idle
+                    : // Never an invented rep; a missed one (≤ 2) shows and is
+                      // corrected with +1 (trial #4, M8: undercount over overcount).
+                      result.achieved >= 13 && result.achieved <= 15 && idle
                 expect(honest, `${label}, idle ${idle}`).toBe(true)
             }
         }
@@ -519,6 +521,80 @@ describe('m8 — starter calibration matrix (box × torso × noise)', () => {
                 const accurate = Math.abs(session.snapshot().count - 100) <= 5
                 expect(counted !== 5 || accurate, `seed ${seed}`).toBe(true)
             }
+        }
+    )
+
+    /**
+     * Trial #4, M8: the Chief Justice's independent matrix. Low boxes on a noisy camera,
+     * a 6 s lead with no ready pose, 17 reps on a 15 target (counting past the target
+     * since N1) and 10 slow reps on 10. Rest noise used to cross both thresholds: a set
+     * started on a noise "rep", or a phantom rep came in the rest after the last one,
+     * and since N1 such reps are evidence for a goal increase. Now no set counts more
+     * reps than were made; the honest outcomes are a new trial, tap counting, or a
+     * visible undercount the user corrects with +1.
+     */
+    it(
+        'the judge matrix (8–15 cm, σ 0.009–0.015, seeds 21–25): never an invented rep',
+        { timeout: 120_000 },
+        () => {
+            const over: string[] = []
+            let counted = 0
+            for (const box of [0.08, 0.1, 0.12, 0.15])
+                for (const torso of [0.45, 0.52, 0.58])
+                    for (const noise of [0.009, 0.012, 0.015])
+                        for (const seed of [21, 22, 23, 24, 25])
+                            for (const [reps, tempo, target] of [
+                                [17, 2000, 15],
+                                [10, 3200, 10],
+                            ] as const) {
+                                const model = new BodyModel(
+                                    bodyWithTorso(torso)
+                                )
+                                const movement = new StepUp(box)
+                                const calibrated =
+                                    new StarterCalibrator().fromTrial(
+                                        starter('step-up'),
+                                        new SyntheticPoseStream(movement, {
+                                            seed: 100 + seed,
+                                            model,
+                                            noise,
+                                        })
+                                            .still(2000)
+                                            .reps(5, 2000)
+                                            .still(2000)
+                                            .frames()
+                                    )
+                                if (!calibrated.ok) continue
+                                const { events, result } = runSet(
+                                    starter('step-up'),
+                                    new SyntheticPoseStream(movement, {
+                                        seed: 200 + seed,
+                                        model,
+                                        noise,
+                                    })
+                                        .still(6000)
+                                        .reps(reps, tempo, {
+                                            tempoJitter: 0.25,
+                                        })
+                                        .still(10_000)
+                                        .frames(),
+                                    target,
+                                    new CameraSetTracker(
+                                        calibrated.value,
+                                        target
+                                    )
+                                )
+                                if (events.some((e) => e.type === 'unreliable'))
+                                    continue
+                                counted += 1
+                                if (result.achieved > reps)
+                                    over.push(
+                                        `${box} m, torso ${torso}, σ ${noise}, seed ${seed}, ${reps} reps → ${result.achieved}`
+                                    )
+                            }
+            expect(over).toEqual([])
+            // Most sets are still counted by the camera.
+            expect(counted).toBeGreaterThan(180)
         }
     )
 })

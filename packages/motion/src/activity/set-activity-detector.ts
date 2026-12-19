@@ -44,6 +44,9 @@ export type ActivityEvent =
           readonly at: number
       }
 
+/** The window kept for `levelNoise` (rest noise is judged over up to 2 s). */
+export const NOISE_WINDOW_MS = 2000
+
 export interface ActivityOptions {
     readonly readyHoldMs: number
     readonly countdownMs: number
@@ -162,12 +165,24 @@ export class SetActivityDetector {
         return this.stillRest(now, ms)?.restRaw ?? null
     }
 
-    /** Noise σ of the remembered window (up to `ms`), whether still or not. */
-    recentNoise(now: number, ms: number): number {
+    /**
+     * Spread of the signal level over the remembered window (up to `ms`): 1.4826 × MAD
+     * around the median. This is the noise that decides whether rest crosses a
+     * threshold. A first-difference estimate is far smaller on a smoothed signal
+     * (neighbouring samples move together), which made the rest-noise guard read a
+     * noisy camera as quiet (trial #4, M8).
+     */
+    levelNoise(now: number, ms: number): number {
         const values = this.window
             .filter((s) => s.at >= now - ms)
             .map((s) => s.value)
-        return estimateNoise(values)
+        if (values.length < 5) return 0
+        const sorted = values.toSorted((a, b) => a - b)
+        const mid = sorted[sorted.length >> 1] as number
+        const deviations = values
+            .map((v) => Math.abs(v - mid))
+            .toSorted((a, b) => a - b)
+        return 1.4826 * (deviations[deviations.length >> 1] as number)
     }
 
     /** The most recent still window of at least `ms`: its median raw value and noise σ. */
@@ -260,7 +275,8 @@ export class SetActivityDetector {
         })
         const horizon = Math.max(
             this.options.readyHoldMs,
-            this.options.movementWindowMs
+            this.options.movementWindowMs,
+            NOISE_WINDOW_MS
         )
         while (
             this.window.length > 0 &&

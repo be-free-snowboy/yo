@@ -132,13 +132,17 @@ export class RestBaseline {
     }
 
     private heal(t: number): boolean {
-        const level = this.restLevel(t)
+        const estimate = this.restEstimate(t)
+        // The estimate itself is noisy: on a noisy camera a heal must clear the gap by
+        // more than its own uncertainty, or noise moves a correct baseline mid-set and
+        // the counter loses the rep in progress (trial #4, M8).
         if (
-            level === undefined ||
-            Math.abs(level - (this.value as number)) <= this.gap
+            estimate === undefined ||
+            Math.abs(estimate.level - (this.value as number)) <=
+                this.gap + HEAL_SIGMAS * estimate.sigma
         )
             return false
-        this.value = level
+        this.value = estimate.level
         return true
     }
 
@@ -152,6 +156,12 @@ export class RestBaseline {
      * average (noise ÷ √n) and corrected by the remaining expected bias.
      */
     private restLevel(t: number): number | undefined {
+        return this.restEstimate(t)?.level
+    }
+
+    private restEstimate(
+        t: number
+    ): { level: number; sigma: number } | undefined {
         const first = this.history[0]
         if (!first || t - first.t < this.options.healMinSpanMs) return undefined
         const values = this.history.map((s) => s.v)
@@ -171,9 +181,24 @@ export class RestBaseline {
         const quantile = sorted[Math.round((sorted.length - 1) * q)] as number
         const sigma = estimateNoise(values) / Math.sqrt(n)
         const bias = normalQuantile(1 - this.options.healQuantile) * sigma
-        return this.restSide === 'low' ? quantile + bias : quantile - bias
+        // The rest cluster is skewed on a noisy camera (height is a ratio to a noisy
+        // torso length), so a quantile sits below its centre. Re-centre on the median
+        // of the samples near the estimate, which movement samples rarely reach.
+        let level = this.restSide === 'low' ? quantile + bias : quantile - bias
+        const width = Math.max(0.5 * this.gap, 2 * estimateNoise(values))
+        for (let i = 0; i < 2; i++) {
+            const near = values
+                .filter((v) => Math.abs(v - level) <= width)
+                .toSorted((a, b) => a - b)
+            if (near.length < values.length * 0.2) break
+            level = near[near.length >> 1] as number
+        }
+        return { level, sigma }
     }
 }
+
+/** A heal must exceed the gap by this many σ of the averaged samples. */
+const HEAL_SIGMAS = 3
 
 /** Samples averaged before taking the rest-side quantile (~0.13 s at 30 fps; shorter than any rest dwell). */
 const SMOOTHING_SAMPLES = 4

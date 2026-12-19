@@ -13,6 +13,7 @@ import {
 } from '../signals/signal-extractor'
 import { OneEuroFilter, type OneEuroOptions } from '../signals/one-euro-filter'
 import { HysteresisRepCounter, type CounterPhase } from './hysteresis-counter'
+import { RepConsistency, type RepConsistencyOptions } from './rep-consistency'
 import { RepGate, type RejectionReason, type RepGateOptions } from './rep-gate'
 import { RestBaseline, type RestBaselineOptions } from './rest-baseline'
 
@@ -83,6 +84,7 @@ export interface RepCountingOptions {
     readonly filter: Partial<OneEuroOptions>
     readonly gate: Partial<RepGateOptions>
     readonly baseline: Partial<RestBaselineOptions>
+    readonly consistency: Partial<RepConsistencyOptions>
     /** Missing pose data for this long switches the status to `outOfFrame`. */
     readonly outOfFrameMs: number
 }
@@ -91,6 +93,7 @@ const DEFAULTS: RepCountingOptions = {
     filter: {},
     gate: {},
     baseline: {},
+    consistency: {},
     outOfFrameMs: 500,
 }
 
@@ -125,7 +128,9 @@ export class RepCountingSession {
         tooFast: 0,
         tooSlow: 0,
         outOfFrame: 0,
+        shallow: 0,
     }
+    private readonly consistency: RepConsistency
     private status: TrackingStatus
     private lastVisibleAt: number | undefined
     private longestGapInRep = 0
@@ -145,6 +150,17 @@ export class RepCountingSession {
         this.rawFilter = new OneEuroFilter(this.options.filter)
         this.counter = new HysteresisRepCounter(spec.thresholds, spec.restSide)
         this.gate = new RepGate(spec.repMs, this.options.gate)
+        this.consistency = new RepConsistency(
+            spec.repMs.min,
+            SignalExtractorFactory.needsBaseline(spec.signal)
+                ? Math.abs(
+                      spec.restSide === 'low'
+                          ? spec.thresholds.high
+                          : spec.thresholds.low
+                  )
+                : 0,
+            this.options.consistency
+        )
         const gap = spec.thresholds.high - spec.thresholds.low
         this.baseline = SignalExtractorFactory.needsBaseline(spec.signal)
             ? new RestBaseline(spec.restSide, gap, this.options.baseline)
@@ -236,13 +252,16 @@ export class RepCountingSession {
         if (this.counter.currentPhase === 'rest' && candidate === null)
             this.longestGapInRep = 0
         if (candidate) {
-            const reason = this.gate.evaluate(candidate, this.longestGapInRep)
+            const range = Math.abs(candidate.extreme - candidate.restValue)
+            const reason =
+                this.gate.evaluate(candidate, this.longestGapInRep) ??
+                this.consistency.evaluate(range, candidate.durationMs)
             this.longestGapInRep = 0
             if (reason) {
                 this.rejected[reason] += 1
                 events.push({ type: 'rejected', reason, at: t })
             } else {
-                const range = Math.abs(candidate.extreme - candidate.restValue)
+                this.consistency.accept(range, candidate.durationMs)
                 this.count += 1
                 this.cameraReps += 1
                 this.rangeSum.total += range

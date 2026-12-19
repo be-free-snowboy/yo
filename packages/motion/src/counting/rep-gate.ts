@@ -1,7 +1,7 @@
 import type { RepDurationRange } from '@yo/domain'
 import type { RepCandidate } from './hysteresis-counter'
 
-export type RejectionReason = 'tooFast' | 'tooSlow' | 'outOfFrame'
+export type RejectionReason = 'tooFast' | 'tooSlow' | 'outOfFrame' | 'shallow'
 
 export interface RepGateOptions {
     /** Accept reps down to `repMs.min × minFactor`. */

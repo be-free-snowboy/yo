@@ -21,6 +21,9 @@ export interface StarterSpec extends CountingSpec {
  * 30 % / 70 % of the user's own range, so a 10 cm step or a tall user count as well as
  * the 20 cm step the defaults assume — without recording a reference clip first.
  */
+/** Share of the starter's minimum rep duration a calibrated template keeps at least. */
+const STARTER_MIN_FLOOR = 0.6
+
 export class StarterCalibrator {
     private readonly enrollment: MotionEnrollment
 
@@ -48,11 +51,17 @@ export class StarterCalibrator {
                 )
             )
         }
-        // Keep the starter's tempo window when it is wider (the trial is only 5 reps).
+        // Keep the starter's tempo window when it is wider (the trial is only 5 reps),
+        // but never let a short trial rep lower the minimum far below the starter's:
+        // a sub-half-second "rep" of a step-up is sensor noise, and the first rep of a
+        // set must last the whole minimum (trial #4, M8).
         return Result.ok({
             ...draft,
             repMs: {
-                min: Math.min(draft.repMs.min, starter.repMs.min),
+                min: Math.max(
+                    Math.min(draft.repMs.min, starter.repMs.min),
+                    Math.round(starter.repMs.min * STARTER_MIN_FLOOR)
+                ),
                 max: Math.max(draft.repMs.max, starter.repMs.max),
             },
         })

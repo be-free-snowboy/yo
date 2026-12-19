@@ -202,8 +202,9 @@ HysteresisRepCounter (+ RepGate, VisibilityGate) → RepEvent`, with
   the box or a phone that slips cannot silence the counter. The quantile is taken over
   a 4-sample moving average and corrected by its expected noise bias (z₀.₉ · σ/√4):
   a raw p10 sits ~1.3 σ below rest, which on a low box and a noisy camera put rest
-  above the near threshold, so the set never idle-stopped (trial #3, m8). Frames are validated at the
-  boundary: a non-finite coordinate or visibility makes that landmark invisible.
+  above the near threshold, so the set never idle-stopped (trial #3, m8). Frames are
+  validated at the boundary: a non-finite coordinate or visibility makes that landmark
+  invisible.
 - **Filter.** One Euro filter (Casiez et al. 2012) with `minCutoff`, `beta`, `dCutoff`;
   timestamps are real frame times, so variable frame rates are handled.
 - **Counter.** Two states plus `unknown` before the first decisive crossing. With
@@ -235,12 +236,30 @@ HysteresisRepCounter (+ RepGate, VisibilityGate) → RepEvent`, with
   ticked on a timer, so a camera that delivers no frame at all is detected.
 - **Rest-noise guard.** When the rest level is first known (ready pose, still window,
   or the baseline's own history), the tracker compares the distance from rest to the
-  near threshold with the rest noise σ. Below 3.2 σ (a 10 cm box on a noisy camera)
-  rest noise would cross the threshold — missed idle stops, invented reps — so the set
-  emits `unreliable` and falls back to tap counting with the same voice notice as the
-  10 Hz gate (`countedBy: 'manual'`). Goal: the app never counts silently wrong — not yet
-  met for boxes ≤ 15 cm on noisy cameras (σ ≥ 0.009) without a held ready pose, where
-  trial #4 still measured silent over-counts (M8, open).
+  near threshold with the rest noise — the spread of the smoothed level (1.4826 × MAD
+  over the still window, or 2 s of history), not a first-difference estimate, which
+  understates the noise of a smoothed signal several times. Below 1.3 σ the set emits
+  `unreliable` and falls back to tap counting with the same voice notice as the 10 Hz
+  gate (`countedBy: 'manual'`). The activity detector also reads values within 2.5 σ
+  of rest as rest, so a noisy rest cannot keep a set from stopping.
+- **No invented reps (trial #4, M8).** Noise on a low box can cross both thresholds.
+  Four measures keep such "reps" out: (1) `RepConsistency` — the first rep of a session
+  must last the template's whole `repMs.min` and overshoot the far threshold by 1.4×;
+  later reps are judged against the median of the reps accepted so far (shallower than
+  60 % or shorter than 45 % of it is rejected as `shallow` / `tooFast`, and reported, so
+  the user can add it with +1); (2) a calibrated starter keeps at least 60 % of the
+  starter's minimum rep duration; (3) the baseline heals only when the rest estimate is
+  off by the gap plus 3 σ of its own noise, and the estimate is re-centred on the median
+  of the samples near it (a height is a ratio to a noisy torso length, so its rest
+  cluster is skewed and a quantile sits below the centre); (4) the noise-aware rest
+  region above. The judge's matrix (8–15 cm boxes, σ 0.009–0.015, seeds 21–25, 6 s lead,
+  17 reps on 15 and 10 slow reps on 10) is a regression test that requires no set to
+  count more reps than were made. Out of sample (seeds 31–35, boxes 8–25 cm, σ up to
+  0.015) 4 of about 750 camera-counted sets still gained one rep after the target, all
+  at σ ≥ 0.012 on boxes ≤ 10 cm; progression needs every set beyond the target, so one
+  such rep does not raise a goal. The price is honest: more sets on those cameras fall
+  back to taps or show one missed rep. Device validation (spec Phase 0) must confirm the
+  numbers on real cameras.
 - **Enrollment.** From a reference clip: extract and normalize frames, compute every
   candidate signal, score each by periodicity (normalized autocorrelation peak in the
   plausible rep-period band) × amplitude (robust p95 − p5 relative to the signal's
