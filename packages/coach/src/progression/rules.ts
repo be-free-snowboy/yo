@@ -376,6 +376,32 @@ export function nextSeconds(
     return Math.min(ceiling, Math.max(amount + 1, candidate))
 }
 
+/**
+ * Weeks the goal has stood at its current amount, the reviewed week included.
+ */
+function weeksAtGoal(ctx: RuleContext): number {
+    const days =
+        ctx.week.weekStart.toEpochDay() - ctx.week.goal.validFrom.toEpochDay()
+    return Math.max(1, Math.floor(days / 7) + 1)
+}
+
+/**
+ * Trial #3, N8: when a goal is so small that one unit (+1 s, +1 rep) is more than the
+ * weekly cap, the capped step rounds to nothing and the goal could never grow. Then +1
+ * is allowed once the goal has stood long enough that the average weekly growth stays
+ * within the cap (5 s at 10 %: +1 s every 2 weeks).
+ */
+function smallStep(
+    capped: number,
+    amount: number,
+    cap: number,
+    ctx: RuleContext
+): number {
+    if (capped > amount) return capped
+    const weeksNeeded = Math.ceil(1 / (amount * cap))
+    return weeksAtGoal(ctx) >= weeksNeeded ? amount + 1 : amount
+}
+
 /** All sets met with room to spare and RPE ≤ 8: reps +1/+2, time +5–10 %. */
 export const IncreaseRule: ProgressionRule = {
     id: 'increase',
@@ -401,7 +427,12 @@ export const IncreaseRule: ProgressionRule = {
             const step = m.rpe <= p.bigStepRpe ? p.timeStepBig : p.timeStepSmall
             next = Math.min(
                 exercise.progression.timeCapSec,
-                nextSeconds(amount, step, p)
+                smallStep(
+                    nextSeconds(amount, step, p),
+                    amount,
+                    p.timeStepBig,
+                    ctx
+                )
             )
             reason =
                 goal.sets > 1
@@ -410,7 +441,10 @@ export const IncreaseRule: ProgressionRule = {
         }
         if (exercise.modality === 'aerobic') {
             const capped = Math.floor(amount * (1 + p.aerobicWeeklyCap))
-            next = Math.min(next, Math.max(amount + 1, capped))
+            next = Math.min(
+                next,
+                smallStep(capped, amount, p.aerobicWeeklyCap, ctx)
+            )
         }
         if (next <= amount) return undefined
         return decision(ctx, this.id, 'increase', reason, {
