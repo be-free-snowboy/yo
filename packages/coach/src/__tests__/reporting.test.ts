@@ -339,7 +339,7 @@ describe('WeeklyFeedbackComposer', () => {
         expect(fb.recountHints).toEqual([
             '스텝업: 카운트 보정이 많았어요, 동작을 다시 등록해 보세요.',
         ])
-        expect(fb.sentences[2]).toBe('다음 주는 주 3일 대신 1일로 줄일까요?')
+        expect(fb.sentences[2]).toBe('다음 주는 주 3일 대신 2일로 줄일까요?')
         expect(fb.perExercise[1]).toBe(
             '플랭크: 이번 주는 못 했어요, 다음 주 유지'
         )

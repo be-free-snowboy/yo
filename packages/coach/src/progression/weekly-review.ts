@@ -217,6 +217,9 @@ export class WeeklyReviewComposer {
             )
         }
 
+        const trainedEver = new Set(
+            input.sessions.flatMap((s) => s.setLogs.map((l) => l.exerciseId))
+        )
         for (const id of plan.allSetPieceIds()) {
             const piece = pieces.get(id)
             if (piece && input.archived?.has(piece.exerciseId))
@@ -265,6 +268,7 @@ export class WeeklyReviewComposer {
                 ...(input.weeksAway !== undefined
                     ? { weeksAway: input.weeksAway }
                     : {}),
+                trainedBefore: trainedEver.has(week.exercise.id),
                 ...(input.soreAreas ? { soreAreas: input.soreAreas } : {}),
                 ...(input.equipment ? { equipment: input.equipment } : {}),
             })
@@ -964,17 +968,17 @@ export class WeeklyReviewComposer {
         plan: WeekPlan,
         adherence: AdherenceSummary
     ): ScheduleSuggestion | undefined {
+        const floor = this.policy.minScheduleDays
         if (
             adherence.ratio >= this.policy.consistencyMin ||
-            adherence.plannedDays <= 1
+            adherence.plannedDays <= floor
         )
             return undefined
+        // Toward the days actually trained, but never below the floor: one day a week
+        // is too little to make progress (ACSM: two or more days a week).
         const toDays = Math.max(
-            1,
-            Math.min(
-                adherence.plannedDays - 1,
-                Math.max(adherence.trainedDays, 1)
-            )
+            floor,
+            Math.min(adherence.plannedDays - 1, adherence.trainedDays)
         )
         // Keep the days the user actually trained on, then the other planned days.
         const used = adherence.trainedWeekdays

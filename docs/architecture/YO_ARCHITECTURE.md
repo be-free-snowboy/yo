@@ -437,7 +437,7 @@ SetPiece draft, reason, ruleId}`:
 | 4     | `LongBreakRule`       | ≥ 3 weeks without any training (trial #4, I1)               | recovery dose (as `DeloadRule`), "오래 쉬었으니 가볍게 다시 시작"  |
 | 5     | `NotPerformedRule`    | no set this week                                            | keep (a skipped week is never a cut)                               |
 | 6     | `AdjustedWeekRule`    | only lighter-dose sets (minimum session, lowered readiness) | keep                                                               |
-| 7     | `ConsistencyGateRule` | adherence < 60 % (plan level)                               | keep; the review proposes fewer days                               |
+| 7     | `ConsistencyGateRule` | adherence < 60 % (plan level)                               | keep; the review proposes fewer days, never below 2 a week         |
 | 8     | `DeloadReturnRule`    | current goal is a recovery week                             | restore if green, RPE < 9, completion ≥ 80 %; else keep            |
 | 9     | `DeloadRule`          | three consecutive weekly increases                          | volume to ~65 % (fewer sets if within ±5 %, else amount)           |
 | 10    | `UnderperformRule`    | completion < 80 % two trained weeks running, same goal      | −10 % (at least −1)                                                |
@@ -459,7 +459,8 @@ standing long enough for the average to stay within the cap (5 s: +1 s every 2 w
 trial #3, N8). After three or more weeks without any training (`ReviewInput.weeksAway`,
 computed by the application from the last trained day, the schedule start and the
 reviewed week's first day), the week back starts at the recovery dose and builds up
-again through the ordinary rules (trial #4, I1). Sore areas and equipment changed in
+again through the ordinary rules (trial #4, I1); a goal never trained has nothing to
+lose and keeps its dose. Sore areas and equipment changed in
 설정 reach the next review through rules 2–3; a user's own edit never overrides them or
 pain, "이번 주 목표 유지" keeps their removals and switches out, and a pain-paused exercise
 that no longer fits does not come back (trial #5, P6). The composer never throws.

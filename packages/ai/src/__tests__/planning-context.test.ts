@@ -133,7 +133,7 @@ describe('PlanningContextBuilder', () => {
         })
         expect(ctx.payload.fewerDaysSuggested).toEqual({
             fromDays: 3,
-            toDays: 1,
+            toDays: 2,
         })
         const stepRef = byName['스텝업']?.ref ?? ''
         expect(ctx.refs.get(stepRef)).toMatchObject({ schedulable: false })

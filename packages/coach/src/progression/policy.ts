@@ -39,6 +39,8 @@ export interface ProgressionPolicy {
      * (`deloadKeep`) instead of the old dose (trial #4, I1; detraining guidance).
      */
     readonly longBreakWeeks: number
+    /** The fewest training days a week the schedule suggestion offers (ACSM: 2+). */
+    readonly minScheduleDays: number
 }
 
 export const DEFAULT_PROGRESSION_POLICY: ProgressionPolicy = Object.freeze({
@@ -59,4 +61,5 @@ export const DEFAULT_PROGRESSION_POLICY: ProgressionPolicy = Object.freeze({
     plateauSlopeShare: 0.02,
     trendWeeks: 6,
     longBreakWeeks: 3,
+    minScheduleDays: 2,
 })

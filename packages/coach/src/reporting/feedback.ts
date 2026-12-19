@@ -63,8 +63,11 @@ export class WeeklyFeedbackComposer {
             const diff = review.diffs.find(
                 (d) => d.exerciseId === week.exercise.id
             )
+            // An archived exercise is the user's choice, not a missed week.
             lines.push(
-                `${week.exercise.name}: ${result}, 다음 주 ${diff ? changePhrase(diff) : '유지'}`
+                diff?.decision.ruleId === 'archived'
+                    ? `${week.exercise.name}: 보관해서 다음 주부터 빠짐`
+                    : `${week.exercise.name}: ${result}, 다음 주 ${diff ? changePhrase(diff) : '유지'}`
             )
             if (metrics.correctionRate > this.recountAbove)
                 hints.push(

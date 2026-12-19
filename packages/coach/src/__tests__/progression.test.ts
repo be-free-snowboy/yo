@@ -661,9 +661,10 @@ describe('WeeklyReviewComposer', () => {
         expect(review.proposedPlan.allSetPieceIds()).toContain('sp-plank-user')
         expect(review.scheduleSuggestion).toMatchObject({
             fromDays: 3,
-            toDays: 1,
-            days: ['mon'],
-            reason: '주 3일 대신 1일로 줄일까요?',
+            // One trained day, but never below two days a week.
+            toDays: 2,
+            days: ['mon', 'wed'],
+            reason: '주 3일 대신 2일로 줄일까요?',
         })
     })
 
@@ -708,6 +709,10 @@ describe('LongBreakRule (trial #4, I1)', () => {
         // 3 sets × 0.65 → 2 sets.
         expect(decided.change).toEqual({ sets: 2 })
         expect(chain.decide({ ...away, weeksAway: 2 }).ruleId).toBe(
+            'not-performed'
+        )
+        // A goal that was never trained has nothing to lose over a break.
+        expect(chain.decide({ ...away, trainedBefore: false }).ruleId).toBe(
             'not-performed'
         )
         const hurt = {

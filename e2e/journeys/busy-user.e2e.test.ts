@@ -125,11 +125,12 @@ describe('journey: a busy user (weeks 1–8)', () => {
     it('Sun 12-13 — review: fewer days; the schedule survives a goal edit', async () => {
         phone.at('2026-12-13', '20:00')
         const loaded = ok(await phone.app.prepareReview.execute())
+        // One trained day, but the suggestion never goes below two days a week.
         expect(loaded.review.scheduleSuggestion).toEqual({
             fromDays: 3,
-            toDays: 1,
-            days: ['wed'],
-            reason: '주 3일 대신 1일로 줄일까요?',
+            toDays: 2,
+            days: ['mon', 'wed'],
+            reason: '주 3일 대신 2일로 줄일까요?',
         })
         // Too few days: goals stay, the schedule comes first.
         for (const diff of loaded.review.diffs)
@@ -139,7 +140,7 @@ describe('journey: a busy user (weeks 1–8)', () => {
         const taken = ok(
             await phone.app.applyScheduleSuggestion.execute(loaded)
         )
-        expect(taken.plan.plannedDays()).toEqual(['wed'])
+        expect(taken.plan.plannedDays()).toEqual(['mon', 'wed'])
 
         // 고치기: a shorter bird dog from next week; the screen reloads the review and,
         // the schedule having been taken, applies it again (trial #5, P13).
@@ -152,7 +153,7 @@ describe('journey: a busy user (weeks 1–8)', () => {
             })
         )
         const reloaded = ok(await phone.app.prepareReview.execute())
-        expect(reloaded.review.scheduleSuggestion?.days).toEqual(['wed'])
+        expect(reloaded.review.scheduleSuggestion?.days).toEqual(['mon', 'wed'])
         const birdDog = reloaded.review.diffs.find(
             (d) => d.exerciseId === 'ex.bird-dog'
         )!
@@ -166,7 +167,7 @@ describe('journey: a busy user (weeks 1–8)', () => {
         ok(await phone.app.acceptReview.execute(retaken))
 
         const week2 = (await activePlanOn(phone, '2026-12-14'))!
-        expect(week2.plannedDays()).toEqual(['wed'])
+        expect(week2.plannedDays()).toEqual(['mon', 'wed'])
         expect((await goalsOf(phone, week2)).get(ex('bird-dog'))).toMatchObject(
             {
                 source: 'user',
@@ -175,22 +176,22 @@ describe('journey: a busy user (weeks 1–8)', () => {
         )
     })
 
-    it('Week 2 — Monday is free now; Wednesday uses the edited goal', async () => {
-        phone.at('2026-12-14', '07:00')
-        expect((await today(phone)).items).toEqual([])
-        phone.at('2026-12-16', '21:30')
-        const screen = await today(phone)
-        expect(
-            screen.items.find((i) => i.exerciseId === 'ex.bird-dog')?.target
-        ).toEqual({ type: 'time', seconds: 30 })
-        const record = await workout(phone, { cameraAvailable: true })
-        expect(record.view.finished?.metSets).toBe(12)
-        await finishWithSummary(record.sessionId)
+    it('Week 2 — Monday and Wednesday on the new schedule, with the edited goal', async () => {
+        for (const date of ['2026-12-14', '2026-12-16']) {
+            phone.at(date, '21:30')
+            const screen = await today(phone)
+            expect(
+                screen.items.find((i) => i.exerciseId === 'ex.bird-dog')?.target
+            ).toEqual({ type: 'time', seconds: 30 })
+            const record = await workout(phone, { cameraAvailable: true })
+            expect(record.view.finished?.metSets).toBe(12)
+            await finishWithSummary(record.sessionId)
+        }
         expect(ok(await phone.app.weekReport.execute()).rings).toMatchObject({
-            plannedDays: 1,
-            trainedDays: 1,
-            plannedSets: 12,
-            completedSets: 12,
+            plannedDays: 2,
+            trainedDays: 2,
+            plannedSets: 24,
+            completedSets: 24,
         })
     })
 
@@ -238,7 +239,7 @@ describe('journey: a busy user (weeks 1–8)', () => {
         ok(await phone.app.acceptReview.execute(proposal))
         const week3 = (await activePlanOn(phone, '2026-12-21'))!
         // The taken schedule still holds a week later.
-        expect(week3.plannedDays()).toEqual(['wed'])
+        expect(week3.plannedDays()).toEqual(['mon', 'wed'])
         expect(await exercisesOf(phone, week3)).toEqual([
             'ex.bird-dog',
             'ex.glute-bridge',
@@ -246,6 +247,11 @@ describe('journey: a busy user (weeks 1–8)', () => {
     })
 
     it('Wed 12-23 — archives the glute bridge before the workout: the rings stop counting it from today', async () => {
+        // Monday's workout still has the glute bridge.
+        phone.at('2026-12-21', '21:30')
+        const monday = await workout(phone, { cameraAvailable: true })
+        expect(monday.view.finished?.completedSets).toBe(4)
+        await finishWithSummary(monday.sessionId)
         phone.at('2026-12-23', '07:00')
         const lastWeek = LocalDate.of('2026-12-14')
         const lastWeekBefore = ok(
@@ -260,7 +266,8 @@ describe('journey: a busy user (weeks 1–8)', () => {
         const screen = await today(phone)
         expect(itemIds(screen)).toEqual(['ex.bird-dog'])
         expect(screen.dayRings.plannedSets).toBe(2)
-        expect(screen.weekRings?.plannedSets).toBe(2)
+        // Monday's logged glute bridge still counts; Wednesday's no longer does.
+        expect(screen.weekRings?.plannedSets).toBe(6)
         expect(
             ok(await phone.app.exercises.execute()).map((e) => e.exercise.id)
         ).not.toContain('ex.glute-bridge')
@@ -277,15 +284,15 @@ describe('journey: a busy user (weeks 1–8)', () => {
         })
         await finishWithSummary(record.sessionId)
         expect(ok(await phone.app.weekReport.execute()).rings).toMatchObject({
-            plannedSets: 2,
-            completedSets: 2,
+            plannedSets: 6,
+            completedSets: 6,
             volume: 1,
         })
         const month = ok(await phone.app.monthCalendar.execute())
         const row = month.weeks.find(
             (w) => w.weekStart.toString() === '2026-12-21'
         )!
-        expect(row.rings).toMatchObject({ plannedSets: 2, completedSets: 2 })
+        expect(row.rings).toMatchObject({ plannedSets: 6, completedSets: 6 })
     })
 
     it('Thu 12-24 — registers a towel row; it joins next week, not this one', async () => {
@@ -327,7 +334,7 @@ describe('journey: a busy user (weeks 1–8)', () => {
         )
         ok(await phone.app.acceptReview.execute(proposal))
         const week4 = (await activePlanOn(phone, '2026-12-28'))!
-        expect(week4.plannedDays()).toEqual(['wed'])
+        expect(week4.plannedDays()).toEqual(['mon', 'wed'])
         expect(await exercisesOf(phone, week4)).toEqual(
             ['ex.bird-dog', created].toSorted()
         )
@@ -344,7 +351,7 @@ describe('journey: a busy user (weeks 1–8)', () => {
         expect(proposal.review.weekStart.toString()).toBe('2026-12-28')
         expect(proposal.weekStart.toString()).toBe('2027-01-25')
         expect(proposal.startsScheduleOn?.toString()).toBe('2027-01-25')
-        expect(proposal.plan.plannedDays()).toEqual(['wed'])
+        expect(proposal.plan.plannedDays()).toEqual(['mon', 'wed'])
         expect(proposal.plan.rationale).toBe(
             '다시 시작해요. 이번 주는 남은 날부터 해요.'
         )
@@ -374,7 +381,8 @@ describe('journey: a busy user (weeks 1–8)', () => {
         const screen = await today(phone)
         expect(screen.items.map((i) => [i.exerciseId, i.target])).toEqual([
             ['ex.bird-dog', { type: 'time', seconds: 23 }],
-            [created, { type: 'time', seconds: 26 }],
+            // Never trained before the break: its first goal stands.
+            [created, { type: 'time', seconds: 40 }],
         ])
         const record = await workout(phone, { cameraAvailable: true })
         expect(record.view.finished).toMatchObject({
@@ -382,10 +390,11 @@ describe('journey: a busy user (weeks 1–8)', () => {
             metSets: 4,
         })
         await finishWithSummary(record.sessionId)
+        // Monday (the day back) passed without a workout.
         expect(ok(await phone.app.weekReport.execute()).rings).toMatchObject({
-            plannedSets: 4,
+            plannedSets: 8,
             completedSets: 4,
-            plannedDays: 1,
+            plannedDays: 2,
             trainedDays: 1,
         })
         const january = ok(
@@ -401,13 +410,13 @@ describe('journey: a busy user (weeks 1–8)', () => {
             ])
         ).toEqual([
             // The week they missed is shown as missed …
-            ['2026-12-28', 4, 0],
+            ['2026-12-28', 8, 0],
             // … the weeks away had no plan, so nothing reads as failed …
             ['2027-01-04', null, null],
             ['2027-01-11', null, null],
             ['2027-01-18', null, null],
-            // … and the week back is complete.
-            ['2027-01-25', 4, 4],
+            // … and the week back shows Wednesday done.
+            ['2027-01-25', 8, 4],
         ])
     })
 })

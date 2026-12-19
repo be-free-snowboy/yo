@@ -63,6 +63,11 @@ export interface RuleContext {
     /** Whole weeks since the user last trained, when known (trial #4, I1). */
     readonly weeksAway?: number
     /**
+     * Whether the sessions under review ever logged this exercise. A goal that was
+     * never trained has no fitness to lose over a break.
+     */
+    readonly trainedBefore?: boolean
+    /**
      * The user's current conditions from 설정 (trial #5, P6). An exercise that loads a
      * sore area, or needs equipment the user no longer has, leaves next week.
      */
@@ -302,6 +307,7 @@ export const LongBreakRule: ProgressionRule = {
     id: 'long-break',
     decide(ctx) {
         if ((ctx.weeksAway ?? 0) < ctx.policy.longBreakWeeks) return undefined
+        if (ctx.trainedBefore === false) return undefined
         return decision(
             ctx,
             this.id,
