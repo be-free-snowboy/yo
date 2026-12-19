@@ -196,13 +196,15 @@ export class WeeklyReviewComposer {
                 policy: this.policy,
                 exerciseById: (id) => byId.get(id),
             })
-            const userEdit = history
-                .all()
-                .find(
-                    (v) =>
-                        !v.validFrom.isBefore(nextWeekStart) &&
-                        v.source === 'user'
-                )
+            // The user's own goal for next week: the version in effect on its first day
+            // (the latest edit wins), when the user made it for next week (trial #3, N6).
+            const inEffect = history.currentAt(nextWeekStart)
+            const userEdit =
+                inEffect &&
+                inEffect.source === 'user' &&
+                !inEffect.validFrom.isBefore(nextWeekStart)
+                    ? inEffect
+                    : undefined
             const before = { sets: week.goal.sets, target: week.goal.target }
             let current =
                 userEdit ?? history.currentAt(nextWeekStart) ?? week.goal

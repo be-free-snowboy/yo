@@ -132,3 +132,62 @@ describe('trial #3, N2 — an exercise paused for pain is never lost', () => {
         )
     })
 })
+
+describe('trial #3, N6 — the latest user edit for next week is the one kept', () => {
+    it('a user who edits next week twice gets the second edit, not the first', () => {
+        const W1 = '2026-12-07'
+        const W2 = '2026-12-14'
+        const squat = motion('squat')
+        const g1 = SetPiece.forReps(asId('g1'), squat, 10, {
+            sets: 3,
+            restSec: 45,
+            validFrom: day(W1),
+            source: 'rule',
+        }).unwrap()
+        const base = histories(g1).get(squat.id)!
+        const first = base
+            .revise(
+                g1,
+                asId('edit-1'),
+                { target: { type: 'reps', reps: 14 } },
+                { validFrom: day(W2), source: 'user' },
+                squat
+            )
+            .unwrap()
+        const withFirst = base.append(first)
+        const second = withFirst
+            .revise(
+                first,
+                asId('edit-2'),
+                { target: { type: 'reps', reps: 11 } },
+                { validFrom: day(W2), source: 'user' },
+                squat
+            )
+            .unwrap()
+        const goals = new Map([['x', g1]])
+        const r = new WeeklyReviewComposer()
+            .compose(
+                {
+                    plan: weekPlan('p1', W1, [g1.id], ['mon', 'thu']),
+                    exercises: [squat],
+                    histories: new Map([[squat.id, withFirst.append(second)]]),
+                    sessions: (['mon', 'thu'] as Weekday[]).map((d) =>
+                        session(
+                            {
+                                date: dateOf(W1, d),
+                                sets: { x: [10, 10, 10] },
+                                rpe: 6,
+                                light: 'green',
+                            },
+                            goals
+                        )
+                    ),
+                },
+                new SequentialIdGenerator()
+            )
+            .unwrap()
+        expect(r.proposedPlan.allSetPieceIds()).toEqual([second.id])
+        expect(r.diffs[0]?.after?.target).toEqual({ type: 'reps', reps: 11 })
+        expect(r.newGoals).toEqual([])
+    })
+})
