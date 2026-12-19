@@ -218,7 +218,7 @@ HysteresisRepCounter (+ RepGate, VisibilityGate) → RepEvent`, with
   plausible rep-period band) × amplitude (robust p95 − p5 relative to the signal's
   natural scale), pick the best, place thresholds at 30 % and 70 % of the robust range,
   infer `restSide` from where the clip starts and ends, derive `repMs` from the detected
-  rep durations (`min × 0.6`, `max × 1.6`). A 5-rep trial replays the counter on live
+  rep durations (`min × 0.5`, `max × 3` — generous, because rehab users move slower than their reference clip). A 5-rep trial replays the counter on live
   frames; on mismatch `TrialAdvisor` proposes the next-best signal or a different view.
   The raw clip is discarded; only normalized frames are kept.
 - **Accuracy budget.** Synthetic step-up streams with noise, jitter, tempo variation and

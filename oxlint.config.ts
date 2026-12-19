@@ -21,5 +21,16 @@ export default defineConfig({
             files: ['scripts/**', 'app/*/scripts/**'],
             rules: { 'no-console': 'off' },
         },
+        {
+            // Small local helpers next to the assertions keep tests readable.
+            files: [
+                '**/__tests__/**',
+                '**/__integration__/**',
+                '**/*.test.ts',
+                '**/*.test.tsx',
+                'e2e/**',
+            ],
+            rules: { 'unicorn/consistent-function-scoping': 'off' },
+        },
     ],
 })
