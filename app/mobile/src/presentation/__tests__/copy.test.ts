@@ -48,4 +48,17 @@ describe('OnboardingDraft', () => {
             medicalNoticeAccepted: false,
         })
     })
+
+    it('a rehabilitation start waits for the notice to be accepted', () => {
+        const notice = (goal: 'rehab' | 'fitness') => {
+            let draft = OnboardingDraft.start().next().withGoal(goal).next()
+            draft = draft.toggleDay('mon')
+            while (draft.step !== 'notice') draft = draft.next()
+            return draft
+        }
+        expect(notice('fitness').canAdvance).toBe(true)
+        const rehab = notice('rehab')
+        expect(rehab.canAdvance).toBe(false)
+        expect(rehab.toggleNotice().canAdvance).toBe(true)
+    })
 })

@@ -52,6 +52,10 @@ export class OnboardingDraft {
                 return this.goal !== undefined
             case 'days':
                 return this.days.length > 0
+            case 'notice':
+                // Rehabilitation needs the "not medical advice" notice accepted (P3);
+                // the button waits for it instead of failing after the tap.
+                return this.goal !== 'rehab' || this.noticeAccepted
             default:
                 return true
         }

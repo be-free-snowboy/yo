@@ -1,0 +1,55 @@
+# Spec flow 3 (운동 진행) without a camera: tap counting and timers run every set,
+# then the summary records effort and pain.
+appId: com.befreesnowboy.yo
+tags:
+    - smoke
+---
+- runFlow: _onboard.yaml
+- tapOn:
+      id: today.start
+- runFlow:
+      when:
+          visible:
+              id: readiness.screen
+      commands:
+          - tapOn:
+                id: readiness.start
+- extendedWaitUntil:
+      visible:
+          id: workout.screen
+      timeout: 10000
+- repeat:
+      while:
+          notVisible:
+              id: summary.screen
+      commands:
+          - runFlow:
+                when:
+                    visible:
+                        id: workout.tap
+                commands:
+                    - repeat:
+                          times: 10
+                          commands:
+                              - tapOn:
+                                    id: workout.tap
+                    - tapOn:
+                          id: workout.complete
+          - runFlow:
+                when:
+                    visible:
+                        id: workout.skip
+                commands:
+                    - tapOn:
+                          id: workout.skip
+- assertVisible:
+      id: summary.screen
+- tapOn:
+      id: summary.save
+- extendedWaitUntil:
+      visible:
+          id: today.screen
+      timeout: 10000
+- tapOn: 리포트
+- assertVisible:
+      id: report.screen

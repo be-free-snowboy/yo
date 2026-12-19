@@ -1,0 +1,9 @@
+# Spec flow 1 (처음 시작): five questions → the first week is active from today.
+appId: com.befreesnowboy.yo
+tags:
+    - smoke
+---
+- runFlow: _onboard.yaml
+- assertVisible:
+      id: today.start
+- assertVisible: 오늘

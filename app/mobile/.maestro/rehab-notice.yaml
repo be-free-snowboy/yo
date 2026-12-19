@@ -1,0 +1,35 @@
+# Rehabilitation waits for the "not medical advice" notice before creating a plan (P3).
+appId: com.befreesnowboy.yo
+tags:
+    - safety
+---
+- launchApp:
+      clearState: true
+- tapOn:
+      id: onboarding.next
+- tapOn: '재활.*'
+- tapOn:
+      id: onboarding.next
+- tapOn: 화, 화요일
+- tapOn:
+      id: onboarding.next
+- tapOn:
+      id: onboarding.next
+- tapOn: 무릎
+- tapOn:
+      id: onboarding.next
+- assertVisible:
+      id: onboarding.notice
+- assertVisible:
+      id: onboarding.create
+      enabled: false
+- tapOn: 이해했어요
+- assertVisible:
+      id: onboarding.create
+      enabled: true
+- tapOn:
+      id: onboarding.create
+- extendedWaitUntil:
+      visible:
+          id: today.screen
+      timeout: 10000
