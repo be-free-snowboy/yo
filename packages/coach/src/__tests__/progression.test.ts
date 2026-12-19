@@ -697,3 +697,23 @@ describe('WeeklyReviewComposer', () => {
         ])
     })
 })
+
+describe('LongBreakRule (trial #4, I1)', () => {
+    it('starts the week back at the recovery level; pain still comes first', () => {
+        const goal = reps(step(), 'g', 10, 3)
+        const away = { ...ctx({ goal, sets: [] }), weeksAway: 3 }
+        const decided = chain.decide(away)
+        expect(decided.ruleId).toBe('long-break')
+        expect(decided.action).toBe('deload')
+        // 3 sets × 0.65 → 2 sets.
+        expect(decided.change).toEqual({ sets: 2 })
+        expect(chain.decide({ ...away, weeksAway: 2 }).ruleId).toBe(
+            'not-performed'
+        )
+        const hurt = {
+            ...ctx({ goal, sets: [10], light: 'red' }),
+            weeksAway: 4,
+        }
+        expect(chain.decide(hurt).ruleId).toBe('pain-red')
+    })
+})

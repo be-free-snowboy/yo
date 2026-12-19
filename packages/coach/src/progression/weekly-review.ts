@@ -52,6 +52,12 @@ export interface ReviewInput {
      * next week on every training day with its current goal and a stated reason.
      */
     readonly added?: readonly ExerciseId[]
+    /**
+     * Whole weeks since the user last trained, counted to the day the review is done.
+     * At `policy.longBreakWeeks` or more, next week starts at the recovery level
+     * (trial #4, I1).
+     */
+    readonly weeksAway?: number
 }
 
 /** One line of the "무엇이 왜 바뀌었는지" comparison screen. */
@@ -239,6 +245,9 @@ export class WeeklyReviewComposer {
                     : {}),
                 policy: this.policy,
                 exerciseById: (id) => byId.get(id),
+                ...(input.weeksAway !== undefined
+                    ? { weeksAway: input.weeksAway }
+                    : {}),
             })
             // The user's own goal for next week: the version in effect on its first day
             // (the latest edit wins), when the user made it for next week (trial #3, N6).

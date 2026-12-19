@@ -34,6 +34,11 @@ export interface ProgressionPolicy {
     readonly plateauSlopeShare: number
     /** Weeks of history used for trends (spec: 6). */
     readonly trendWeeks: number
+    /**
+     * Weeks without any training after which the next week starts at the recovery level
+     * (`deloadKeep`) instead of the old dose (trial #4, I1; detraining guidance).
+     */
+    readonly longBreakWeeks: number
 }
 
 export const DEFAULT_PROGRESSION_POLICY: ProgressionPolicy = Object.freeze({
@@ -53,4 +58,5 @@ export const DEFAULT_PROGRESSION_POLICY: ProgressionPolicy = Object.freeze({
     plateauWeeks: 3,
     plateauSlopeShare: 0.02,
     trendWeeks: 6,
+    longBreakWeeks: 3,
 })

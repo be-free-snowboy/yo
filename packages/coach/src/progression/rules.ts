@@ -2,6 +2,7 @@ import {
     Targets,
     type Exercise,
     type ExerciseId,
+    type SetPiece,
     type Target,
 } from '@yo/domain'
 import { josa } from '../voice/josa'
@@ -55,6 +56,8 @@ export interface RuleContext {
     readonly policy: ProgressionPolicy
     /** The user's own exercises by id (variants must exist to be proposed). */
     readonly exerciseById: (id: ExerciseId) => Exercise | undefined
+    /** Whole weeks since the user last trained, when known (trial #4, I1). */
+    readonly weeksAway?: number
 }
 
 /** One row of the spec's weekly rule table (Chain of Responsibility). */
@@ -184,6 +187,43 @@ export const DeloadReturnRule: ProgressionRule = {
     },
 }
 
+/**
+ * The recovery dose of a goal: fewer sets when that lands within ±5 % of the kept share
+ * (e.g. 3 → 2 sets); otherwise a smaller amount, so a 2-set goal is not halved
+ * (trial #2, m5).
+ */
+function recoveryChange(goal: SetPiece, keep: number): GoalChange {
+    const { sets } = goal
+    const fewerSets = Math.round(sets * keep)
+    return fewerSets >= 1 && Math.abs(fewerSets / sets - keep) <= 0.05
+        ? { sets: fewerSets }
+        : {
+              target: Targets.withAmount(
+                  goal.target,
+                  Math.max(1, Math.round(goal.amount * keep))
+              ),
+          }
+}
+
+/**
+ * Back after a long break (trial #4, I1): weeks without any training lose fitness, so
+ * the first week back is a recovery week, whatever this week's log says. The usual
+ * rules then build back up from there. Pain still comes first.
+ */
+export const LongBreakRule: ProgressionRule = {
+    id: 'long-break',
+    decide(ctx) {
+        if ((ctx.weeksAway ?? 0) < ctx.policy.longBreakWeeks) return undefined
+        return decision(
+            ctx,
+            this.id,
+            'deload',
+            '오래 쉬었어요. 가볍게 다시 시작해요.',
+            { change: recoveryChange(ctx.week.goal, ctx.policy.deloadKeep) }
+        )
+    },
+}
+
 /** Three increase weeks in a row: a recovery week at 60–70 % of the volume. */
 export const DeloadRule: ProgressionRule = {
     id: 'deload',
@@ -193,21 +233,9 @@ export const DeloadRule: ProgressionRule = {
             ctx.policy.increaseWeeksBeforeDeload
         )
             return undefined
-        const { sets } = ctx.week.goal
-        const keep = ctx.policy.deloadKeep
-        // Fewer sets when that lands within ±5 % of the target share (e.g. 3 → 2 sets);
-        // otherwise a smaller amount, so a 2-set goal is not halved (trial #2, m5).
-        const fewerSets = Math.round(sets * keep)
-        const change: GoalChange =
-            fewerSets >= 1 && Math.abs(fewerSets / sets - keep) <= 0.05
-                ? { sets: fewerSets }
-                : {
-                      target: Targets.withAmount(
-                          ctx.week.goal.target,
-                          Math.max(1, Math.round(ctx.week.goal.amount * keep))
-                      ),
-                  }
-        return decision(ctx, this.id, 'deload', '회복 주간이에요.', { change })
+        return decision(ctx, this.id, 'deload', '회복 주간이에요.', {
+            change: recoveryChange(ctx.week.goal, ctx.policy.deloadKeep),
+        })
     },
 }
 
@@ -472,6 +500,7 @@ export const DefaultHoldRule: ProgressionRule = {
  */
 export const DEFAULT_RULES: readonly ProgressionRule[] = Object.freeze([
     PainRedRule,
+    LongBreakRule,
     NotPerformedRule,
     AdjustedWeekRule,
     ConsistencyGateRule,

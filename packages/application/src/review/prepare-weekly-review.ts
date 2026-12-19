@@ -1,5 +1,6 @@
 import { AiPlanningService, type AiFallbackReason } from '@yo/ai'
 import {
+    DEFAULT_PROGRESSION_POLICY,
     FirstWeekPlanner,
     WeeklyFeedbackComposer,
     WeeklyReviewComposer,
@@ -214,11 +215,13 @@ export class PrepareWeeklyReview implements UseCase<
         const context = await this.loader.load(plan)
         const layoutDays = await this.layoutDays(profile, context.input)
         const added = await PendingExercises.list(repos.settings)
+        const weeksAway = await this.weeksAway(clock.today(), plan.weekStart)
         const composed = this.composer.compose(
             {
                 ...context.input,
                 ...(layoutDays ? { layoutDays } : {}),
                 ...(added.length > 0 ? { added } : {}),
+                weeksAway,
             },
             ids
         )
@@ -287,6 +290,34 @@ export class PrepareWeeklyReview implements UseCase<
         })
     }
 
+    /**
+     * Whole weeks since the latest of: the last trained day, the day the schedule
+     * (re)started, and the first day of the week under review (trial #4, I1), looking
+     * back only as far as the long-break threshold. A user who just onboarded and has
+     * not trained yet is not "away"; one whose last planned week began weeks ago is.
+     */
+    private async weeksAway(
+        today: LocalDate,
+        reviewedWeekStart: LocalDate
+    ): Promise<number> {
+        const { repos } = this.deps
+        const limit = DEFAULT_PROGRESSION_POLICY.longBreakWeeks
+        const from = today.addDays(-7 * limit)
+        const sessions = await repos.sessions.between(from, today)
+        const raw = await repos.settings.get(SettingKeys.scheduleStartedOn)
+        const parsed = raw ? LocalDate.parse(raw) : undefined
+        const candidates = [
+            reviewedWeekStart,
+            ...(parsed?.ok ? [parsed.value] : []),
+            ...sessions.filter((s) => s.setLogs.length > 0).map((s) => s.date),
+        ]
+        const anchor = candidates.reduce((a, b) => (b.isAfter(a) ? b : a))
+        return Math.min(
+            limit,
+            Math.max(0, Math.floor(anchor.daysUntil(today) / 7))
+        )
+    }
+
     private async client() {
         const { repos, llm } = this.deps
         if (!llm) return undefined
@@ -296,11 +327,6 @@ export class PrepareWeeklyReview implements UseCase<
         return llm.create(provider, model)
     }
 
-    /**
-     * A gentle week from the library without the exercises that hurt. Exercises the user
-     * already has keep their identity and history: their goal gets a new version at the
-     * beginner dose instead of a second first version (invariant 4).
-     */
     /**
      * Trial #3, N4: a partial first week (onboarding mid-week) or a week planned on days
      * the user no longer has must not become the permanent schedule, so next week is
@@ -353,6 +379,11 @@ export class PrepareWeeklyReview implements UseCase<
         return out
     }
 
+    /**
+     * A gentle week from the library without the exercises that hurt. Exercises the user
+     * already has keep their identity and history: their goal gets a new version at the
+     * beginner dose instead of a second first version (invariant 4).
+     */
     private restartWeek(
         profile: UserProfile,
         review: WeeklyReview,

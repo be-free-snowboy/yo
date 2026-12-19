@@ -157,6 +157,7 @@ export function changePhrase(diff: GoalDiff): string {
             ? `${josa(after.name, '으로/로')} 가볍게`
             : `${josa(after.name, '으로/로')} 변경`
     if (!diff.changed || !before) return '유지'
+    if (decision.ruleId === 'long-break') return '가볍게 다시 시작'
     if (decision.action === 'deload') return '회복 주간'
     if (decision.action === 'restore') return '이전 목표로 복귀'
     const parts: string[] = []
@@ -200,7 +201,11 @@ export function changeSentence(diff: GoalDiff): string {
         case 'resume':
             return `쉬었던 ${object} 다음 주에 가볍게 다시 시작해요. ${consult.replace('계속', '다시')}`
         case 'deload':
-            return `다음 주는 ${name} 회복 주간이에요.`
+            // The week after a long break may already be under way (comeback), so the
+            // sentence names no week (trial #4, I1).
+            return decision.ruleId === 'long-break'
+                ? `오래 쉬었으니 ${object} 가볍게 다시 시작해요.`
+                : `다음 주는 ${name} 회복 주간이에요.`
         case 'increase':
             return `다음 주에는 ${name} ${josa(changePhrase(diff), '으로/로')} 올려요.`
         case 'decrease':
