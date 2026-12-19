@@ -8,6 +8,9 @@ export const SettingKeys = {
     /** The command journal of the running workout (crash-safe resume). */
     workoutJournal: 'workout.journal',
     lastBackupAt: 'backup.last_exported_at',
-    /** The local day onboarding finished (YYYY-MM-DD): tells a partial first week apart. */
-    onboardedOn: 'profile.onboarded_on',
+    /**
+     * The local day the current schedule started (YYYY-MM-DD): onboarding, or a comeback
+     * after a long break. Tells a partial week apart (trial #3, N4).
+     */
+    scheduleStartedOn: 'plan.schedule_started_on',
 } as const

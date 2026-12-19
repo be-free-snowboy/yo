@@ -61,6 +61,11 @@ async function decide(
         )
     await repos.plans.save(reviewed.archive())
     await repos.plans.save(activated.value)
+    if (proposal.startsScheduleOn)
+        await repos.settings.set(
+            SettingKeys.scheduleStartedOn,
+            proposal.startsScheduleOn.toString()
+        )
     const last = await repos.settings.get(SettingKeys.lastBackupAt)
     const lastExportedAt = last === undefined ? undefined : Number(last)
     return Result.ok({

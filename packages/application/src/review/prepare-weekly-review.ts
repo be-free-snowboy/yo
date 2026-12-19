@@ -27,6 +27,7 @@ import {
     type SetPieceId,
     type UserProfile,
     type Weekday,
+    Weekdays,
     WEEKDAYS,
 } from '@yo/domain'
 import type { LlmClientFactory } from '../ports/llm'
@@ -73,6 +74,12 @@ export interface ReviewProposal {
      * the current goals uses these days too.
      */
     readonly layoutDays?: readonly Weekday[]
+    /**
+     * Set when the user comes back after more than a week away: the proposal starts in
+     * the current week, from today, instead of in a week already past. Deciding the
+     * review records this day as the start of the schedule.
+     */
+    readonly startsScheduleOn?: LocalDate
     /** Every exercise stopped for pain: a gentle restart week without them. */
     readonly restart?: {
         readonly reason: string
@@ -101,6 +108,15 @@ type Deps = {
     readonly llm?: LlmClientFactory
 }
 
+/** The date of `day` in the week starting `start`. */
+function dayDate(start: LocalDate, day: Weekday): LocalDate {
+    return start.addDays(
+        (Weekdays.index(day) - Weekdays.index(start.weekday()) + 7) % 7
+    )
+}
+
+const COMEBACK_REASON = '다시 시작해요. 이번 주는 남은 날부터 해요.'
+
 /**
  * "주간 리뷰" (spec flow 4): on the week's last day, the rule engine reviews the week
  * (WeeklyReviewComposer) and proposes next week with explained changes; the connected
@@ -124,6 +140,57 @@ export class PrepareWeeklyReview implements UseCase<
     }
 
     async execute(input: PrepareReviewInput = {}): Outcome<ReviewProposal> {
+        const proposed = await this.propose(input)
+        if (!proposed.ok) return proposed
+        const profile = await this.deps.repos.profile.get()
+        return profile
+            ? this.comeback(proposed.value, profile)
+            : Result.err(AppErrors.notOnboarded())
+    }
+
+    /**
+     * Back after more than a week away: the review still describes the week that was
+     * planned, but next week has already gone by. The proposal moves to the current week
+     * and keeps only the days from today on (or starts next week when none is left),
+     * so nobody is asked to review a string of empty weeks one by one.
+     */
+    private comeback(
+        proposal: ReviewProposal,
+        profile: UserProfile
+    ): Result<ReviewProposal, DomainError> {
+        const today = this.deps.clock.today()
+        const thisWeek = today.startOfWeek(profile.weekStartsOn)
+        if (!proposal.weekStart.isBefore(thisWeek)) return Result.ok(proposal)
+        const pieces: SetPieceId[] = []
+        for (const day of proposal.plan.plannedDays())
+            for (const id of proposal.plan.setPiecesOn(day))
+                if (!pieces.includes(id)) pieces.push(id)
+        const planned = proposal.plan.plannedDays()
+        const left = planned.filter(
+            (d) => !dayDate(thisWeek, d).isBefore(today)
+        )
+        const weekStart = left.length > 0 ? thisWeek : thisWeek.addDays(7)
+        const used = left.length > 0 ? left : planned
+        const days = emptyWeekDays()
+        for (const d of used) days[d] = [...pieces]
+        const plan = WeekPlan.create({
+            id: this.deps.ids.next<'WeekPlan'>('plan'),
+            weekStart,
+            days,
+            status: 'proposed',
+            rationale: COMEBACK_REASON,
+        })
+        if (!plan.ok) return Result.err(plan.error)
+        return Result.ok({
+            ...proposal,
+            weekStart,
+            plan: plan.value,
+            layoutDays: used,
+            startsScheduleOn: today,
+        })
+    }
+
+    private async propose(input: PrepareReviewInput): Outcome<ReviewProposal> {
         const { repos, clock, ids } = this.deps
         const profile = await repos.profile.get()
         if (!profile) return Result.err(AppErrors.notOnboarded())
@@ -227,11 +294,13 @@ export class PrepareWeeklyReview implements UseCase<
         const { plan } = input
         const available = new Set(profile.availableDays)
         const outside = plan.plannedDays().some((d) => !available.has(d))
-        const raw = await this.deps.repos.settings.get(SettingKeys.onboardedOn)
+        const raw = await this.deps.repos.settings.get(
+            SettingKeys.scheduleStartedOn
+        )
         const parsed = raw ? LocalDate.parse(raw) : undefined
         const onboarded = parsed?.ok ? parsed.value : undefined
+        // The schedule started after this week's first day: a partial week.
         const partialFirstWeek =
-            !input.previousPlan &&
             onboarded !== undefined &&
             onboarded.isAfter(plan.weekStart) &&
             !onboarded.isAfter(plan.weekEnd)

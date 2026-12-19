@@ -100,7 +100,7 @@ export class CompleteOnboarding implements UseCase<
                 await repos.setPieces.save(piece)
             await repos.plans.save(plan.value)
             await repos.settings.set(
-                SettingKeys.onboardedOn,
+                SettingKeys.scheduleStartedOn,
                 clock.today().toString()
             )
             return Result.ok({

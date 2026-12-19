@@ -514,7 +514,17 @@ stable codes (`app.not_onboarded`, `workout.nothing_today`, `review.stale`, …)
   layout and goals; a pain-removed exercise stays out). Editing during the review is
   `EditGoal` with `effectiveFrom` = next week's start, then preparing again (the rule
   engine keeps a user's own edit except against pain). A backup is offered after
-  acceptance.
+  acceptance. `ApplyScheduleSuggestion` lays the proposal on the suggested fewer days
+  (still unsaved). After a partial week (onboarding or a comeback mid-week) or when the
+  planned days are no longer available, next week is laid on the steady days, and
+  `KeepCurrentGoals` uses the same days.
+- **Comeback.** When the due week's next week is already past (the user was away), the
+  one review moves its proposal into the current week, from today (next week when no
+  planned day is left), and deciding records the day as `plan.schedule_started_on`. The
+  user never reviews a string of empty weeks.
+- **Archive.** `ArchiveExercise` takes an exercise out of today and every list at once
+  (the last active one cannot go); the next review removes it from the plan with a
+  stated reason, and its history stays for reports.
 - **Enrollment.** `FrameRecorder` collects frames from `PoseSource`;
   `AnalyzeReferenceClip` → `RunMotionTrial` (draft + `TrialAdvisor`, or a starter
   calibrated by `StarterCalibrator` — never accepted uncalibrated) →
