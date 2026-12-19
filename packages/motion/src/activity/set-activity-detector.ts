@@ -1,14 +1,18 @@
+import { estimateNoise } from '../signals/noise'
+
 /**
  * Automatic set start and stop (spec "자동 세트 시작·종료").
  *
  *   waiting ──ready pose held `readyHoldMs`──▶ countdown ──`countdownMs`──▶ active
- *      ▲                                          │ (left rest / out of frame)
- *      └──────────────────────────────────────────┘
+ *      ▲                                          │ (left rest / out of frame
+ *      └──────────────────────────────────────────┘  for more than `countdownGraceMs`)
  *   active ──target reached──▶ stopped(target)
  *   active ──no rep and no movement for `idleStopMs` after ≥1 rep──▶ stopped(idle)
  *
- * "Ready pose" = body tracked, signal inside the rest region and still (its spread over
- * the hold window below `stillness` × threshold gap).
+ * Stillness (ready pose) is judged against a band that scales with the exercise
+ * (threshold gap) and the measured sensor noise; movement while active is judged by
+ * time spent outside the rest region, so a noisy camera cannot keep an idle set
+ * running forever.
  */
 export type ActivityState =
     | { readonly kind: 'waiting' }
@@ -38,9 +42,15 @@ export type ActivityEvent =
 export interface ActivityOptions {
     readonly readyHoldMs: number
     readonly countdownMs: number
+    /** Loss of tracking / rest tolerated during the countdown before it is cancelled. */
+    readonly countdownGraceMs: number
     readonly idleStopMs: number
-    /** Allowed spread while "still", as a fraction of the threshold gap. */
+    /** Ready-pose stillness band, as a fraction of the threshold gap (noise floor added). */
     readonly stillness: number
+    /** Noise multiplier for the stillness band (σ estimated from first differences). */
+    readonly stillNoiseFactor: number
+    /** Share of the movement window outside the rest region that counts as moving. */
+    readonly movementShare: number
     /** Window for movement detection while active. */
     readonly movementWindowMs: number
 }
@@ -48,8 +58,11 @@ export interface ActivityOptions {
 export const ACTIVITY_DEFAULTS: ActivityOptions = {
     readyHoldMs: 1000,
     countdownMs: 3000,
+    countdownGraceMs: 300,
     idleStopMs: 6000,
     stillness: 0.25,
+    stillNoiseFactor: 5,
+    movementShare: 0.2,
     movementWindowMs: 1000,
 }
 
@@ -63,12 +76,21 @@ export interface ActivitySample {
     readonly reps: number
 }
 
+interface Remembered {
+    readonly at: number
+    readonly value: number
+    readonly raw: number
+}
+
 export class SetActivityDetector {
     private readonly options: ActivityOptions
     private state: ActivityState = { kind: 'waiting' }
-    private readonly window: { at: number; value: number; raw: number }[] = []
+    private readonly window: Remembered[] = []
+    private readonly rests: { at: number; atRest: boolean }[] = []
     private lastProgressAt = 0
     private lastReps = 0
+    private countdownLostSince: number | undefined
+    private noise = 0
 
     constructor(
         private readonly thresholdGap: number,
@@ -84,10 +106,16 @@ export class SetActivityDetector {
         return this.state
     }
 
-    /** Manual start (tap) skips the ready pose and countdown. */
-    startNow(at: number): ActivityEvent {
+    /** Sensor noise σ measured at the last ready pose (signal units). */
+    get noiseEstimate(): number {
+        return this.noise
+    }
+
+    /** Manual start (tap or first rep) skips the ready pose and countdown. */
+    startNow(at: number, reps = 0): ActivityEvent {
         this.state = { kind: 'active', since: at }
         this.lastProgressAt = at
+        this.lastReps = reps
         return { type: 'started', at }
     }
 
@@ -95,6 +123,11 @@ export class SetActivityDetector {
         if (this.state.kind === 'stopped') return null
         this.state = { kind: 'stopped', reason: 'manual', at }
         return { type: 'stopped', reason: 'manual', at }
+    }
+
+    /** Returns to waiting (e.g. the rest baseline was re-established). */
+    rearm(): void {
+        if (this.state.kind === 'countdown') this.state = { kind: 'waiting' }
     }
 
     update(sample: ActivitySample): ActivityEvent[] {
@@ -111,12 +144,19 @@ export class SetActivityDetector {
         }
     }
 
+    /** Median raw value of the most recent still window of at least `ms`, if any. */
+    stillRestValue(now: number, ms: number): number | null {
+        return this.heldStill(now, ms)?.restRaw ?? null
+    }
+
     private whileWaiting(sample: ActivitySample): ActivityEvent[] {
         if (sample.value === null || !sample.atRest) return []
         const held = this.heldStill(sample.at, this.options.readyHoldMs)
         if (!held) return []
+        this.noise = held.noise
         const startsAt = sample.at + this.options.countdownMs
         this.state = { kind: 'countdown', startsAt }
+        this.countdownLostSince = undefined
         return [
             { type: 'ready', at: sample.at, startsAt, restValue: held.restRaw },
         ]
@@ -127,9 +167,17 @@ export class SetActivityDetector {
         startsAt: number
     ): ActivityEvent[] {
         if (sample.value === null || !sample.atRest) {
-            this.state = { kind: 'waiting' }
-            return [{ type: 'countdownCancelled', at: sample.at }]
+            this.countdownLostSince ??= sample.at
+            if (
+                sample.at - this.countdownLostSince >
+                this.options.countdownGraceMs
+            ) {
+                this.state = { kind: 'waiting' }
+                return [{ type: 'countdownCancelled', at: sample.at }]
+            }
+            return []
         }
+        this.countdownLostSince = undefined
         if (sample.at < startsAt) return []
         this.state = { kind: 'active', since: startsAt }
         this.lastProgressAt = sample.at
@@ -168,46 +216,60 @@ export class SetActivityDetector {
                 raw: sample.raw,
             })
         }
+        this.rests.push({
+            at: sample.at,
+            atRest: sample.value !== null && sample.atRest,
+        })
         const horizon = Math.max(
             this.options.readyHoldMs,
             this.options.movementWindowMs
         )
         while (
             this.window.length > 0 &&
-            (this.window[0] as { at: number }).at < sample.at - horizon
+            (this.window[0] as Remembered).at < sample.at - horizon
         )
             this.window.shift()
+        while (
+            this.rests.length > 0 &&
+            (this.rests[0] as { at: number }).at < sample.at - horizon
+        )
+            this.rests.shift()
     }
 
-    /** Samples covering at least `ms`, all within the stillness band → median raw value. */
-    private heldStill(now: number, ms: number): { restRaw: number } | null {
+    private heldStill(
+        now: number,
+        ms: number
+    ): { restRaw: number; noise: number } | null {
         const recent = this.window.filter((s) => s.at >= now - ms)
-        if (
-            recent.length < 3 ||
-            now - (recent[0] as { at: number }).at < ms * 0.9
-        )
+        if (recent.length < 3 || now - (recent[0] as Remembered).at < ms * 0.9)
             return null
-        if (
-            this.spread(recent.map((s) => s.value)) >
-            this.options.stillness * this.thresholdGap
+        const values = recent.map((s) => s.value)
+        const noise = estimateNoise(values)
+        const band = Math.max(
+            this.options.stillness * this.thresholdGap,
+            Math.min(
+                this.options.stillNoiseFactor * noise,
+                0.5 * this.thresholdGap
+            )
         )
-            return null
+        if (spread(values) > band) return null
         const raws = recent.map((s) => s.raw).toSorted((a, b) => a - b)
-        return { restRaw: raws[Math.floor(raws.length / 2)] as number }
+        return { restRaw: raws[Math.floor(raws.length / 2)] as number, noise }
     }
 
     private isMoving(now: number): boolean {
-        const recent = this.window.filter(
+        // Moving = the signal spends a meaningful share of the window outside the rest
+        // region. Sensor noise at rest rarely crosses the near threshold, while any real
+        // attempt (even a partial rep) does — robust to noisy cameras (M4).
+        const recent = this.rests.filter(
             (s) => s.at >= now - this.options.movementWindowMs
         )
-        return (
-            recent.length >= 2 &&
-            this.spread(recent.map((s) => s.value)) >
-                this.options.stillness * this.thresholdGap
-        )
+        if (recent.length < 2) return false
+        const away = recent.filter((s) => !s.atRest).length
+        return away / recent.length > this.options.movementShare
     }
+}
 
-    private spread(values: number[]): number {
-        return Math.max(...values) - Math.min(...values)
-    }
+function spread(values: readonly number[]): number {
+    return Math.max(...values) - Math.min(...values)
 }

@@ -41,6 +41,7 @@ type Segment =
       }
     | { kind: 'partial'; ms: number; depth: number }
     | { kind: 'absent'; ms: number }
+    | { kind: 'camera'; dy: number }
 
 /**
  * Builds a realistic, reproducible BlazePose stream for a scripted session —
@@ -49,6 +50,7 @@ type Segment =
  */
 export class SyntheticPoseStream {
     private readonly segments: Segment[] = []
+    private cameraShifts: { at: number; dy: number }[] = []
     private readonly options: StreamOptions
 
     constructor(
@@ -91,6 +93,12 @@ export class SyntheticPoseStream {
         return this
     }
 
+    /** The phone is bumped or re-positioned: the image shifts vertically from now on. */
+    shiftCamera(dy: number): this {
+        this.segments.push({ kind: 'camera', dy })
+        return this
+    }
+
     /** The user walks out of the camera view. */
     absent(ms: number): this {
         this.segments.push({ kind: 'absent', ms })
@@ -104,7 +112,10 @@ export class SyntheticPoseStream {
         )
     }
 
+    private startMs = 0
+
     frames(startMs = 0): PoseFrame[] {
+        this.startMs = startMs
         const rng = new SeededRandom(this.options.seed)
         const timeline = this.timeline(rng)
         const total = timeline.at(-1)?.end ?? 0
@@ -159,7 +170,12 @@ export class SyntheticPoseStream {
             out.push({ start: cursor, end: cursor + ms, at })
             cursor += ms
         }
+        this.cameraShifts = []
         for (const seg of this.segments) {
+            if (seg.kind === 'camera') {
+                this.cameraShifts.push({ at: cursor, dy: seg.dy })
+                continue
+            }
             if (seg.kind === 'hold') {
                 const pose =
                     seg.pose === 'rest'
@@ -208,6 +224,10 @@ export class SyntheticPoseStream {
     ): PoseFrame {
         const { camera, model, noise } = this.options
         const joints = model.joints(pose)
+        const t = timestampMs - this.startMs
+        const dy = this.cameraShifts
+            .filter((c) => c.at <= t)
+            .reduce((sum, c) => sum + c.dy, 0)
         const landmarks: PosePoint[] = joints.map((j, i) => {
             // The camera sees the subject's left side; right-side joints are partly hidden.
             const farSide = i > 0 && i % 2 === 0 && i !== Landmark.NOSE
@@ -218,7 +238,7 @@ export class SyntheticPoseStream {
             const p = camera.project(j, visibility)
             return {
                 x: p.x + rng.gaussian(noise) / camera.aspectRatio,
-                y: p.y + rng.gaussian(noise),
+                y: p.y + dy + rng.gaussian(noise),
                 z: p.z,
                 visibility: p.visibility,
             }

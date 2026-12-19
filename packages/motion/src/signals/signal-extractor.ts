@@ -114,6 +114,15 @@ export class SignalExtractorFactory {
         ['distance', (s) => new DistanceSignal(s)],
     ])
 
+    /** Registers (or replaces) the extractor for a signal kind — open for extension. */
+    register(
+        kind: SignalSpec['kind'],
+        build: (spec: SignalSpec) => SignalExtractor
+    ): this {
+        this.registry.set(kind, build)
+        return this
+    }
+
     create(spec: SignalSpec): SignalExtractor {
         const build = this.registry.get(spec.kind)
         if (!build)

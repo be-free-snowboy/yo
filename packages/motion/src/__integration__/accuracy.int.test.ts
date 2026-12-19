@@ -108,7 +108,7 @@ describe('counting accuracy on synthetic streams', () => {
 describe('CameraSetTracker — a whole set without touching the screen', () => {
     it('ready pose → countdown → counted reps → stops at the target', () => {
         const stream = new SyntheticPoseStream(new StepUp(), { seed: 21 })
-            .still(4500)
+            .still(6000)
             .reps(12, 2000)
             .still(3000)
         const tracker = new CameraSetTracker(starter('step-up'), 12)
@@ -135,7 +135,7 @@ describe('CameraSetTracker — a whole set without touching the screen', () => {
 
     it('stops by itself when the user goes idle', () => {
         const stream = new SyntheticPoseStream(new Squat(), { seed: 22 })
-            .still(4500)
+            .still(6000)
             .reps(6, 2000)
             .still(9000)
         const tracker = new CameraSetTracker(starter('squat'), 15)
@@ -166,7 +166,7 @@ describe('CameraSetTracker — a whole set without touching the screen', () => {
             seed: 24,
             fps: 7,
         })
-            .still(4500)
+            .still(6000)
             .reps(5, 2500)
             .still(2000)
         const tracker = new CameraSetTracker(starter('squat'), undefined)

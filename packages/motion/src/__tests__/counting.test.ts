@@ -70,21 +70,60 @@ describe('RepGate', () => {
 })
 
 describe('RestBaseline', () => {
-    it('calibrates from the median of the first samples and tracks drift', () => {
-        const b = new RestBaseline(3, 0.5)
+    it('auto mode calibrates from the first still window, not the first frames', () => {
+        const b = new RestBaseline('low', 0.2, { calibrationSamples: 3 })
         expect(b.isCalibrated).toBe(false)
         b.track(9)
-        expect(b.offer(1)).toBe(false)
-        expect(b.offer(100)).toBe(false)
-        expect(b.offer(2)).toBe(true)
-        expect(b.current).toBe(2)
-        b.track(4)
-        expect(b.current).toBe(3)
-        expect(b.offer(50)).toBe(true)
-        b.calibrate(7)
-        expect(b.current).toBe(7)
+        expect(b.observe(1, 0)).toBeNull()
+        expect(b.observe(3, 1)).toBeNull()
+        expect(b.observe(2, 2)).toBeNull() // spread 2 > band: still moving
+        expect(b.observe(2.01, 3)).toBeNull()
+        expect(b.observe(2.02, 4)).toBe('calibrated')
+        expect(b.current).toBe(2.01)
+        b.track(4.01)
+        expect(b.current).toBeCloseTo(2.05)
+        b.calibrate(Number.NaN)
+        expect(b.current).toBeCloseTo(2.05)
         b.reset()
         expect(b.current).toBeUndefined()
+        expect(() => new RestBaseline('low', 0)).toThrow(RangeError)
+    })
+
+    it('external mode waits for calibrate()', () => {
+        const b = new RestBaseline('low', 0.2, { mode: 'external' })
+        for (let t = 0; t < 20; t++) expect(b.observe(1, t)).toBeNull()
+        b.calibrate(1)
+        expect(b.current).toBe(1)
+    })
+
+    it('self-heals to the rest-side quantile when the baseline is clearly wrong', () => {
+        const low = new RestBaseline('low', 0.1, {
+            mode: 'external',
+            healMinSpanMs: 1000,
+            healWindowMs: 2000,
+        })
+        low.calibrate(0.5) // e.g. calibrated while standing on the box
+        let healed: string | null = null
+        for (let t = 0; t <= 1500 && !healed; t += 50)
+            healed = low.observe(t % 500 < 250 ? 0 : 0.4, t)
+        expect(healed).toBe('healed')
+        expect(low.current).toBeCloseTo(0)
+        const high = new RestBaseline('high', 0.1, {
+            mode: 'external',
+            healMinSpanMs: 1000,
+        })
+        high.calibrate(-0.5)
+        for (let t = 0; t <= 1500; t += 50)
+            high.observe(t % 500 < 250 ? 0 : -0.4, t)
+        expect(high.current).toBeCloseTo(0)
+        // A correct baseline is left alone.
+        const ok = new RestBaseline('low', 0.1, {
+            mode: 'external',
+            healMinSpanMs: 1000,
+        })
+        ok.calibrate(0)
+        for (let t = 0; t <= 3000; t += 50)
+            expect(ok.observe(t % 500 < 250 ? 0 : 0.4, t)).toBeNull()
     })
 })
 

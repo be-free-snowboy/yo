@@ -1,5 +1,10 @@
 import { LANDMARK_COUNT, Landmark } from '@yo/domain'
-import { MIN_VISIBILITY, isCompleteFrame, type PoseFrame } from './pose-frame'
+import {
+    MIN_VISIBILITY,
+    effectiveVisibility,
+    isCompleteFrame,
+    type PoseFrame,
+} from './pose-frame'
 
 /**
  * A pose in body units: origin at the hip midpoint, scaled by torso length
@@ -59,7 +64,7 @@ export class BodyNormalizer {
             Landmark.LEFT_HIP,
             Landmark.RIGHT_HIP,
         ]
-        if (anchors.some((i) => (lm[i]?.visibility ?? 0) < MIN_VISIBILITY))
+        if (anchors.some((i) => effectiveVisibility(lm[i]) < MIN_VISIBILITY))
             return null
 
         const ar = frame.aspectRatio
@@ -73,7 +78,9 @@ export class BodyNormalizer {
         const shY =
             (py(Landmark.LEFT_SHOULDER) + py(Landmark.RIGHT_SHOULDER)) / 2
         const torso = Math.hypot(shX - hipX, shY - hipY)
-        if (torso < this.options.minTorsoLength) return null
+        // Written so NaN fails too: the smoothed scale must never become non-finite.
+        if (!(torso >= this.options.minTorsoLength) || !Number.isFinite(torso))
+            return null
 
         this.scale =
             this.scale === undefined
@@ -85,11 +92,11 @@ export class BodyNormalizer {
         const visibility = new Float32Array(LANDMARK_COUNT)
         for (let i = 0; i < LANDMARK_COUNT; i++) {
             const p = lm[i]
-            if (!p) continue
+            if (!p || effectiveVisibility(p) === 0) continue
             points[i * 3] = (p.x * ar - hipX) / s
             points[i * 3 + 1] = -(p.y - hipY) / s
             points[i * 3 + 2] = (p.z * ar) / s
-            visibility[i] = p.visibility
+            visibility[i] = effectiveVisibility(p)
         }
         return {
             timestampMs: frame.timestampMs,

@@ -62,8 +62,12 @@ export interface LibraryEntry {
 const L = Landmark
 const side = (view: CameraView) => view
 
-/** Torso-length rise of the hips on a ~20 cm step for an adult (≈ 0.4 torso). */
-const STEP_RISE = 0.4
+/**
+ * Pre-trial step-up defaults, deliberately conservative: a 10 cm step raises the hips
+ * of a tall adult by ≈ 0.17 torso lengths, so thresholds sit below that. The 5-rep trial
+ * then recalibrates them to the user's own step (StarterCalibrator in @yo/motion).
+ */
+const STEP_RISE = 0.17
 
 const ENTRIES: readonly LibraryEntry[] = [
     {

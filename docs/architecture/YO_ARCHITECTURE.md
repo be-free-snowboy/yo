@@ -189,10 +189,15 @@ HysteresisRepCounter (+ RepGate, VisibilityGate) → RepEvent`, with
   `HeightSignal` (vertical position of a joint or joint midpoint in torso units),
   `DistanceSignal` (distance between two joints in torso units). Side `'L' | 'R' | 'avg'`
   maps left-side joint indices to their mirror.
-  _Step-up uses `HeightSignal` of the hip midpoint_ — but the hip midpoint is the
-  normalization origin, so heights are measured against the **ankle midpoint** frame of
-  reference (`HeightSignal` of hips relative to the lower of the two ankles, in torso
-  units). Documented here because it is the MVP's core signal.
+  _Step-up uses `HeightSignal` of the hip midpoint._ Because the hip midpoint is the
+  normalization origin, heights are measured in a **camera-fixed frame**: elevation
+  above the image bottom in torso lengths, relative to a **rest baseline** (ADR 0008).
+  An ankle-relative height was rejected: with both feet on the box it does not rise.
+  The baseline is calibrated from the ready pose (or a still window), follows slow
+  drift while settled at rest, and self-heals to the rest-side quantile (p10 / p90 of
+  the last ~4 s) when it is off by more than one threshold gap — a user who starts on
+  the box or a phone that slips cannot silence the counter. Frames are validated at the
+  boundary: a non-finite coordinate or visibility makes that landmark invisible.
 - **Filter.** One Euro filter (Casiez et al. 2012) with `minCutoff`, `beta`, `dCutoff`;
   timestamps are real frame times, so variable frame rates are handled.
 - **Counter.** Two states plus `unknown` before the first decisive crossing. With
@@ -209,18 +214,31 @@ HysteresisRepCounter (+ RepGate, VisibilityGate) → RepEvent`, with
   for another 3 s → `fallback` (voice notice, tap counting; logs record
   `countedBy: 'manual'`). Recovery requires 3 s above 12 Hz (hysteresis).
 - **Set activity (automatic start/stop).** `SetActivityDetector`: the ready pose
-  (all required joints visible, signal within the rest band and still for 1 s) starts
-  a 3 s countdown, then the set; the set stops when the target is reached or when no
-  rep progress and no movement occur for `idleStopMs` (default 6 s) after at least one
-  rep.
+  (all required joints visible, signal within the rest band and still for 1 s, with a
+  stillness band widened by measured sensor noise) starts a 3 s countdown (300 ms of
+  lost tracking tolerated), then the set; the set stops when the target is reached or
+  when, after at least one rep, there is no rep progress and the signal stays in the
+  rest region for `idleStopMs` (default 6 s). A user who just starts moving starts the
+  set with the first rep; reps before the set starts never count. `CameraSetTracker`
+  composes counter, activity and the 10 Hz gate per set; the rate monitor is shared
+  across the sets of a workout so `fallback` persists, after which camera counting
+  freezes and reps come from taps (which are not corrections). The monitor is also
+  ticked on a timer, so a camera that delivers no frame at all is detected.
 - **Enrollment.** From a reference clip: extract and normalize frames, compute every
   candidate signal, score each by periodicity (normalized autocorrelation peak in the
   plausible rep-period band) × amplitude (robust p95 − p5 relative to the signal's
   natural scale), pick the best, place thresholds at 30 % and 70 % of the robust range,
   infer `restSide` from where the clip starts and ends, derive `repMs` from the detected
-  rep durations (`min × 0.5`, `max × 3` — generous, because rehab users move slower than their reference clip). A 5-rep trial replays the counter on live
-  frames; on mismatch `TrialAdvisor` proposes the next-best signal or a different view.
-  The raw clip is discarded; only normalized frames are kept.
+  rep durations (`min × 0.5`, `max × 3` — generous, because rehab users move slower
+  than their reference clip). A 5-rep trial replays the counter on live frames; on
+  mismatch `TrialAdvisor` first recalibrates the same signal to the user's range, then
+  proposes the next-best signal, then a different view, then a new recording.
+  The raw clip is discarded; only normalized frames are kept. Starter templates (no
+  clip) are personalized by `StarterCalibrator` from the 5-rep trial itself — same
+  signal, thresholds at 30 / 70 % of the user's own range — so any step height or body
+  size works without a recording. Enrollment rejects still / noise clips: the range
+  must exceed 5 × the measured noise and autocorrelation peaks are limited to half the
+  clip.
 - **Accuracy budget.** Synthetic step-up streams with noise, jitter, tempo variation and
   occlusion must count **100 reps with ≤ 5 % error** (spec week-1 gate) in the
   integration suite; on-device validation is Phase 0 of the spec and is listed as a

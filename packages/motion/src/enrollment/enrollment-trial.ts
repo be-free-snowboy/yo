@@ -1,7 +1,11 @@
 import { SignalSpecs, type CameraView } from '@yo/domain'
 import type { PoseFrame } from '../pose/pose-frame'
-import { RepCountingSession } from '../counting/rep-counting-session'
+import {
+    RepCountingSession,
+    type CountingSpec,
+} from '../counting/rep-counting-session'
 import type { EnrollmentProposal, TemplateDraft } from './motion-enrollment'
+import { StarterCalibrator, type StarterSpec } from './starter-calibrator'
 
 export interface TrialResult {
     readonly expected: number
@@ -13,6 +17,7 @@ export interface TrialResult {
 export type TrialAdvice =
     | { readonly kind: 'accept' }
     | { readonly kind: 'tryNextSignal'; readonly draft: TemplateDraft }
+    | { readonly kind: 'recalibrated'; readonly draft: TemplateDraft }
     | { readonly kind: 'changeView'; readonly view: CameraView }
     | { readonly kind: 'reRecord' }
 
@@ -23,7 +28,7 @@ export type TrialAdvice =
 export class EnrollmentTrial {
     constructor(readonly expected = 5) {}
 
-    evaluate(draft: TemplateDraft, frames: readonly PoseFrame[]): TrialResult {
+    evaluate(draft: CountingSpec, frames: readonly PoseFrame[]): TrialResult {
         const session = new RepCountingSession(draft)
         for (const frame of frames) session.ingest(frame)
         const snap = session.snapshot()
@@ -46,16 +51,31 @@ export class EnrollmentTrial {
  * (side view is best for up-down motions); otherwise record again.
  */
 export class TrialAdvisor {
+    constructor(private readonly calibrator = new StarterCalibrator()) {}
+
+    /**
+     * @param proposal the enrollment proposal, or `undefined` when `current` is a
+     *   library starter template (no reference clip was recorded).
+     */
     advise(
-        proposal: EnrollmentProposal,
-        current: TemplateDraft,
+        proposal: EnrollmentProposal | undefined,
+        current: StarterSpec,
         trial: TrialResult,
         trialFrames: readonly PoseFrame[],
         triedViews: readonly CameraView[] = [current.view]
     ): TrialAdvice {
         if (trial.matches) return { kind: 'accept' }
         const evaluator = new EnrollmentTrial(trial.expected)
-        for (const candidate of proposal.ranked) {
+        // 1. Same signal, calibrated to this user's own range of motion (B2).
+        const recalibrated = this.calibrator.fromTrial(current, trialFrames)
+        if (
+            recalibrated.ok &&
+            evaluator.evaluate(recalibrated.value, trialFrames).matches
+        ) {
+            return { kind: 'recalibrated', draft: recalibrated.value }
+        }
+        // 2. Another signal from the reference clip that counts the trial correctly.
+        for (const candidate of proposal?.ranked ?? []) {
             if (
                 !candidate.draft ||
                 SignalSpecs.equals(candidate.signal, current.signal)
@@ -65,6 +85,7 @@ export class TrialAdvisor {
                 return { kind: 'tryNextSignal', draft: candidate.draft }
             }
         }
+        // 3. Another camera view, then a new reference recording.
         const other: CameraView = current.view === 'side' ? 'front' : 'side'
         if (!triedViews.includes(other))
             return { kind: 'changeView', view: other }

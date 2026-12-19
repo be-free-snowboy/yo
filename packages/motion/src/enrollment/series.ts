@@ -48,8 +48,10 @@ export function resample(
 }
 
 /**
- * Strongest normalized autocorrelation peak at lags in [minLag, maxLag] (samples).
- * 1 = perfectly periodic, ~0 = no repetition.
+ * Strongest normalized (biased) autocorrelation peak at lags in [minLag, maxLag]
+ * samples, never beyond half the series so at least two periods support a peak.
+ * The biased estimator decays with lag, so long-lag noise cannot masquerade as
+ * repetition. 1 = perfectly periodic, ~0 = no repetition.
  */
 export function periodicity(
     series: readonly number[],
@@ -64,11 +66,15 @@ export function periodicity(
     let best = { strength: 0, lag: 0 }
     let prev = Number.POSITIVE_INFINITY
     let rising = false
-    for (let lag = Math.max(1, minLag); lag <= Math.min(maxLag, n - 2); lag++) {
+    for (
+        let lag = Math.max(1, minLag);
+        lag <= Math.min(maxLag, Math.floor(n / 2));
+        lag++
+    ) {
         let sum = 0
         for (let i = 0; i + lag < n; i++)
             sum += (centered[i] as number) * (centered[i + lag] as number)
-        const r = (sum / energy) * (n / (n - lag))
+        const r = sum / energy
         // Only local maxima after the curve has started rising count as peaks.
         if (r > prev) rising = true
         else if (rising && prev > best.strength) {

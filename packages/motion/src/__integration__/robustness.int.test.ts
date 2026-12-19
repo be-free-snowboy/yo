@@ -1,0 +1,328 @@
+import { describe, expect, it } from 'vitest'
+import { ExerciseLibrary, type StarterMotion } from '@yo/domain'
+import {
+    CameraSetTracker,
+    EnrollmentTrial,
+    InferenceRateMonitor,
+    MotionEnrollment,
+    RepCountingSession,
+    StarterCalibrator,
+    TrialAdvisor,
+    type PoseFrame,
+    type TrackerEvent,
+} from '../index'
+import {
+    BodyModel,
+    Squat,
+    StepUp,
+    SyntheticPoseStream,
+    bodyWithTorso,
+} from '../testing'
+
+/**
+ * Reproductions from Chief Justice trial #1 (B1, B2, M2–M4, M7–M10). Each test is the
+ * judge's scenario turned into a permanent regression test.
+ */
+const library = new ExerciseLibrary()
+const starter = (key: string): StarterMotion => library.get(key)!.starter!
+
+function runSet(
+    spec: StarterMotion,
+    frames: readonly PoseFrame[],
+    target?: number,
+    tracker = new CameraSetTracker(spec, target)
+) {
+    const events: TrackerEvent[] = []
+    for (const frame of frames) events.push(...tracker.ingest(frame))
+    return { tracker, events, result: tracker.result() }
+}
+
+describe('B1 — rest baseline cannot be poisoned', () => {
+    it('user starts standing on the box, then steps down and trains', () => {
+        const frames = new SyntheticPoseStream(new StepUp(), { seed: 51 })
+            .holdTop(1000)
+            .still(3000)
+            .reps(20, 2000)
+            .still(9000)
+            .frames()
+        const { result, events } = runSet(starter('step-up'), frames)
+        expect(Math.abs(result.achieved - 20)).toBeLessThanOrEqual(1)
+        expect(
+            events.some((e) => e.type === 'stopped' && e.reason === 'idle')
+        ).toBe(true)
+    })
+
+    it('user stands on the box and starts stepping without ever pausing on the floor', () => {
+        const frames = new SyntheticPoseStream(new StepUp(), { seed: 52 })
+            .holdTop(2000)
+            .reps(20, 2000)
+            .still(9000)
+            .frames()
+        const { result, events } = runSet(starter('step-up'), frames)
+        expect(result.achieved).toBeGreaterThanOrEqual(18)
+        expect(events.some((e) => e.type === 'baseline')).toBe(true)
+        expect(events.some((e) => e.type === 'stopped')).toBe(true)
+    })
+
+    it('phone slips down between the ready pose and the first rep', () => {
+        const frames = new SyntheticPoseStream(new StepUp(), { seed: 53 })
+            .still(6000)
+            .shiftCamera(0.05)
+            .reps(20, 2000)
+            .still(9000)
+            .frames()
+        const { result, events } = runSet(starter('step-up'), frames)
+        expect(Math.abs(result.achieved - 20)).toBeLessThanOrEqual(1)
+        expect(
+            events.some((e) => e.type === 'baseline' && e.reason === 'healed')
+        ).toBe(true)
+    })
+
+    it('phone is pushed up between the ready pose and the first rep (recovers within a few reps)', () => {
+        const frames = new SyntheticPoseStream(new StepUp(), { seed: 54 })
+            .still(6000)
+            .shiftCamera(-0.05)
+            .reps(20, 2000)
+            .still(9000)
+            .frames()
+        const { result } = runSet(starter('step-up'), frames)
+        expect(result.achieved).toBeGreaterThanOrEqual(17)
+        expect(result.achieved).toBeLessThanOrEqual(20)
+    })
+})
+
+describe('B2 — starter template + 5-rep trial works for any step and body', () => {
+    const boxes = [0.1, 0.12, 0.15, 0.2, 0.25]
+    const torsos = [0.45, 0.52, 0.58]
+
+    for (const box of boxes) {
+        for (const torso of torsos) {
+            it(`box ${box * 100} cm, torso ${torso * 100} cm: trial → recalibrated template counts 100 reps within 5 %`, () => {
+                const model = new BodyModel(bodyWithTorso(torso))
+                const movement = new StepUp(box)
+                const trial = new SyntheticPoseStream(movement, {
+                    seed: 60,
+                    model,
+                })
+                    .still(2000)
+                    .reps(5, 2000)
+                    .still(2000)
+                    .frames()
+                const calibrated = new StarterCalibrator()
+                    .fromTrial(starter('step-up'), trial)
+                    .unwrap()
+                expect(
+                    new EnrollmentTrial().evaluate(calibrated, trial).counted
+                ).toBe(5)
+                const session = new RepCountingSession(calibrated)
+                for (const f of new SyntheticPoseStream(movement, {
+                    seed: 61,
+                    model,
+                })
+                    .still(1500)
+                    .reps(100, 2000, { tempoJitter: 0.25 })
+                    .still(1500)
+                    .frames())
+                    session.ingest(f)
+                expect(
+                    Math.abs(session.snapshot().count - 100),
+                    `counted ${session.snapshot().count}`
+                ).toBeLessThanOrEqual(5)
+            })
+        }
+    }
+
+    it('the conservative starter already counts 10–25 cm steps before any trial', () => {
+        for (const box of boxes) {
+            const session = new RepCountingSession(starter('step-up'))
+            for (const f of new SyntheticPoseStream(new StepUp(box), {
+                seed: 62,
+            })
+                .still(1500)
+                .reps(30, 2000)
+                .still(1500)
+                .frames())
+                session.ingest(f)
+            expect(
+                Math.abs(session.snapshot().count - 30),
+                `box ${box}`
+            ).toBeLessThanOrEqual(1)
+        }
+    })
+
+    it('the trial advisor recalibrates a failing starter instead of demanding a recording', () => {
+        const model = new BodyModel(bodyWithTorso(0.58))
+        const trial = new SyntheticPoseStream(new StepUp(0.1), {
+            seed: 63,
+            model,
+        })
+            .still(2000)
+            .reps(5, 2000)
+            .still(2000)
+            .frames()
+        const tooHigh = {
+            ...starter('step-up'),
+            thresholds: { low: 0.12, high: 0.28 },
+        }
+        const result = new EnrollmentTrial().evaluate(tooHigh, trial)
+        expect(result.matches).toBe(false)
+        expect(
+            new TrialAdvisor().advise(undefined, tooHigh, result, trial).kind
+        ).toBe('recalibrated')
+    })
+})
+
+describe('M2 — malformed frames cannot poison counting', () => {
+    it('NaN / Infinity coordinates, visibility and aspect ratio are ignored', () => {
+        const frames = new SyntheticPoseStream(new Squat(), { seed: 70 })
+            .still(1500)
+            .reps(10, 2000)
+            .still(1000)
+            .frames()
+        const poisoned = frames.map((f, i) => {
+            if (i === 5)
+                return {
+                    ...f,
+                    landmarks: f.landmarks.map((p, j) =>
+                        j === 23 ? { ...p, x: Number.NaN } : p
+                    ),
+                }
+            if (i === 40)
+                return {
+                    ...f,
+                    landmarks: f.landmarks.map((p, j) =>
+                        j === 11 ? { ...p, visibility: Number.NaN } : p
+                    ),
+                }
+            if (i === 60) return { ...f, aspectRatio: Number.POSITIVE_INFINITY }
+            if (i === 80) return { ...f, timestampMs: Number.NaN }
+            return f
+        })
+        const session = new RepCountingSession(starter('squat'))
+        for (const f of poisoned) session.ingest(f)
+        expect(session.snapshot().count).toBe(10)
+    })
+})
+
+describe('M3 / M7 / M8 — the 10 Hz gate', () => {
+    it('after fallback, camera counting freezes and taps count as reps, not corrections', () => {
+        const frames = new SyntheticPoseStream(new Squat(), {
+            seed: 71,
+            fps: 7,
+        })
+            .still(6000)
+            .reps(8, 2500)
+            .still(2000)
+            .frames()
+        const { tracker, events } = runSet(starter('squat'), frames)
+        expect(
+            events
+                .filter((e) => e.type === 'rate')
+                .map((e) => (e as { to: string }).to)
+        ).toEqual(['degraded', 'fallback'])
+        expect(tracker.isTapCounting).toBe(true)
+        const before = tracker.count
+        const end = frames.at(-1)!.timestampMs
+        for (let i = 1; i <= 3; i++) tracker.tap(end + i * 1000)
+        const result = tracker.result()
+        expect(result.achieved).toBe(before + 3)
+        expect(result.corrections).toBe(0)
+        expect(result.countedBy).toBe('manual')
+    })
+
+    it('a camera that never delivers a frame is detected by ticking', () => {
+        const tracker = new CameraSetTracker(starter('squat'), 10)
+        const levels: string[] = []
+        for (let t = 0; t <= 10_000; t += 500)
+            for (const e of tracker.tick(t))
+                if (e.type === 'rate') levels.push(e.to)
+        expect(levels).toEqual(['degraded', 'fallback'])
+    })
+
+    it('a shared monitor keeps the fallback verdict across the sets of a workout', () => {
+        const monitor = new InferenceRateMonitor()
+        for (let t = 0; t <= 10_000; t += 500) monitor.evaluate(t)
+        expect(monitor.currentLevel).toBe('fallback')
+        const next = new CameraSetTracker(
+            starter('squat'),
+            10,
+            {},
+            { rateMonitor: monitor }
+        )
+        expect(next.isTapCounting).toBe(true)
+        expect(next.tap(11_000).map((e) => e.type)).toEqual([
+            'started',
+            'tapped',
+        ])
+        expect(next.count).toBe(1)
+    })
+})
+
+describe('M4 — idle stop under camera noise', () => {
+    for (const noise of [0.002, 0.004, 0.006, 0.008]) {
+        it(`step-up, landmark noise σ ${noise}: counts and stops when the user stands still`, () => {
+            const frames = new SyntheticPoseStream(new StepUp(), {
+                seed: 72,
+                noise,
+            })
+                .still(6000)
+                .reps(6, 2000)
+                .still(12_000)
+                .frames()
+            const { result, events } = runSet(starter('step-up'), frames)
+            expect(Math.abs(result.achieved - 6)).toBeLessThanOrEqual(1)
+            expect(
+                events
+                    .filter((e) => e.type === 'stopped')
+                    .map((e) => (e as { reason: string }).reason)
+            ).toEqual(['idle'])
+        })
+    }
+})
+
+describe('M9 — enrollment rejects noise', () => {
+    for (const noise of [0.003, 0.006, 0.01]) {
+        it(`a still clip with σ ${noise} is not a repetition`, () => {
+            const clip = new SyntheticPoseStream(new StepUp(), {
+                seed: 73,
+                noise,
+            })
+                .still(10_000)
+                .frames()
+            const r = new MotionEnrollment().analyze(clip, 'side')
+            expect(!r.ok && r.error.code).toBe('enrollment.no_repetition')
+        })
+    }
+})
+
+describe('M10 — reps before the set starts never leak into the result', () => {
+    it('startOnFirstRep: false ignores early reps entirely', () => {
+        const frames = new SyntheticPoseStream(new Squat(), { seed: 74 })
+            .still(1500)
+            .reps(3, 2000)
+            .still(6000)
+            .reps(5, 2000)
+            .still(9000)
+            .frames()
+        const tracker = new CameraSetTracker(starter('squat'), undefined, {
+            startOnFirstRep: false,
+        })
+        const { result } = runSet(starter('squat'), frames, undefined, tracker)
+        expect(result.achieved).toBe(5)
+    })
+
+    it('startOnFirstRep: true starts with the first rep and counts it once', () => {
+        const frames = new SyntheticPoseStream(new Squat(), { seed: 75 })
+            .still(1500)
+            .reps(5, 2000)
+            .still(9000)
+            .frames()
+        const { result, events } = runSet(starter('squat'), frames)
+        expect(result.achieved).toBe(5)
+        expect(
+            events
+                .filter((e) => e.type === 'rep')
+                .map((e) => (e as { count: number }).count)
+        ).toEqual([1, 2, 3, 4, 5])
+    })
+})

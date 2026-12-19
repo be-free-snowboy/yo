@@ -30,6 +30,8 @@ export interface CameraSetOptions {
     readonly rate: Partial<RateMonitorOptions>
     /** Start the set on the first valid rep even without the ready pose. */
     readonly startOnFirstRep: boolean
+    /** Still window that calibrates a height baseline when no ready pose came yet. */
+    readonly stillCalibrationMs: number
 }
 
 const DEFAULTS: CameraSetOptions = {
@@ -37,6 +39,15 @@ const DEFAULTS: CameraSetOptions = {
     activity: {},
     rate: {},
     startOnFirstRep: true,
+    stillCalibrationMs: 600,
+}
+
+export interface CameraSetDeps {
+    /**
+     * Shared across the sets of one workout so the 10 Hz gate's verdict (especially
+     * `fallback`) persists instead of being re-learnt every set (M8).
+     */
+    readonly rateMonitor: InferenceRateMonitor
 }
 
 export interface CameraSetResult {
@@ -52,31 +63,42 @@ export interface CameraSetResult {
 /**
  * Everything the camera does for one set (P1 "화면을 한 번도 만지지 않음"):
  * counts reps, starts the set from the ready pose, stops it at the target or when the
- * user goes idle, and watches the inference rate (10 Hz gate). Feed it every pose
- * frame; it emits ordered events for the workout engine and the voice planner.
+ * user goes idle, and watches the inference rate (10 Hz gate). When the gate falls
+ * back, camera counting freezes and reps come from taps (not corrections).
+ *
+ * Counts are reported relative to the set start: reps made before the set started
+ * never leak into `achieved`.
  */
 export class CameraSetTracker {
     private readonly options: CameraSetOptions
     private readonly counting: RepCountingSession
     private readonly activity: SetActivityDetector
     private readonly rate: InferenceRateMonitor
+    private offset = 0
+    private fallenBack: boolean
     private startedAt: number | undefined
     private stoppedAt: number | undefined
 
     constructor(
         spec: CountingSpec,
         private readonly targetReps: number | undefined,
-        options: Partial<CameraSetOptions> = {}
+        options: Partial<CameraSetOptions> = {},
+        deps: Partial<CameraSetDeps> = {}
     ) {
         this.options = { ...DEFAULTS, ...options }
-        this.counting = new RepCountingSession(spec, this.options.counting)
-        const gap = spec.thresholds.high - spec.thresholds.low
+        this.counting = new RepCountingSession(spec, {
+            ...this.options.counting,
+            // The tracker owns calibration: from the ready pose or a still window.
+            baseline: { ...this.options.counting.baseline, mode: 'external' },
+        })
         this.activity = new SetActivityDetector(
-            gap,
+            spec.thresholds.high - spec.thresholds.low,
             targetReps,
             this.options.activity
         )
-        this.rate = new InferenceRateMonitor(this.options.rate)
+        this.rate =
+            deps.rateMonitor ?? new InferenceRateMonitor(this.options.rate)
+        this.fallenBack = this.rate.currentLevel === 'fallback'
     }
 
     get rateLevel(): RateLevel {
@@ -95,93 +117,122 @@ export class CameraSetTracker {
         return this.activity.current.kind === 'stopped'
     }
 
+    /** True once the camera has been abandoned for tap counting in this set. */
+    get isTapCounting(): boolean {
+        return this.fallenBack
+    }
+
+    /** Reps of this set (since it started). */
     get count(): number {
-        return this.counting.snapshot().count
+        return this.isActive || this.isStopped
+            ? this.counting.snapshot().count - this.offset
+            : 0
     }
 
     ingest(frame: PoseFrame): TrackerEvent[] {
         const events: TrackerEvent[] = []
         const t = frame.timestampMs
-        const rate = this.rate.record(t)
-        if (rate) events.push({ type: 'rate', ...rate })
-        if (this.isStopped) return events
+        this.pushRate(this.rate.record(t), events)
+        if (this.isStopped || this.fallenBack) return events
 
         const result = this.counting.ingest(frame)
-        const beforeStart = this.activity.current.kind !== 'active'
         for (const e of result.events) {
-            // Reps completed before the set started do not count, unless the user simply
-            // started moving (no ready pose): then the set starts with that rep.
-            if (e.type === 'rep' && beforeStart) {
+            if (e.type !== 'rep') {
+                events.push(e)
+                continue
+            }
+            if (!this.isActive) {
+                // A rep completed before the set started only counts when the user simply
+                // started moving without a ready pose; it then starts the set.
                 if (
                     !this.options.startOnFirstRep ||
                     this.activity.current.kind === 'countdown'
-                ) {
+                )
                     continue
-                }
-                const started = this.activity.startNow(t - e.durationMs)
-                this.startedAt = started.at
-                events.push(started)
+                this.begin(
+                    this.activity.startNow(t - e.durationMs),
+                    e.count - 1,
+                    events
+                )
             }
-            events.push(e)
+            events.push({ ...e, count: e.count - this.offset })
         }
 
         const calibrated = this.counting.isCalibrated
         const sample = {
             at: t,
-            // Before the height baseline exists, judge stillness on the raw value and
-            // assume the user is at rest (instructed to start on the floor).
-            value: calibrated ? result.value : result.raw,
-            raw: result.raw,
+            // Before a height baseline exists, judge stillness on the raw value and
+            // treat a still body as "at rest" (the ready pose calibrates the baseline).
+            value: calibrated ? result.value : result.smoothedRaw,
+            raw: result.smoothedRaw,
             atRest: calibrated
                 ? result.value !== null &&
                   this.counting.isRestValue(result.value)
-                : result.raw !== null,
-            reps: result.count,
+                : result.smoothedRaw !== null,
+            reps: this.isActive ? result.count - this.offset : 0,
         }
         for (const e of this.activity.update(sample)) {
-            if (
-                e.type === 'ready' &&
-                this.counting.usesBaseline &&
-                !calibrated
-            ) {
-                this.counting.calibrateBaseline(e.restValue)
+            if (e.type === 'ready') this.counting.calibrateBaseline(e.restValue)
+            if (e.type === 'started') {
+                this.begin(e, this.counting.snapshot().count, events)
+                continue
             }
-            if (e.type === 'started') this.startedAt = e.at
             if (e.type === 'stopped') this.stoppedAt = e.at
             events.push(e)
+        }
+        if (this.counting.usesBaseline && !this.counting.isCalibrated) {
+            const rest = this.activity.stillRestValue(
+                t,
+                this.options.stillCalibrationMs
+            )
+            if (rest !== null) this.counting.calibrateBaseline(rest)
         }
         return events
     }
 
-    /** Re-checks the inference rate when no frames arrive (camera stalled). */
+    /** Re-checks the inference rate when no frames arrive (call on a timer). */
     tick(now: number): TrackerEvent[] {
-        const rate = this.rate.evaluate(now)
-        return rate ? [{ type: 'rate', ...rate }] : []
+        const events: TrackerEvent[] = []
+        this.pushRate(this.rate.evaluate(now), events)
+        return events
     }
 
     adjust(delta: 1 | -1, at: number): TrackerEvent[] {
         const e = this.counting.adjust(delta, at)
         if (!e) return []
-        const events: TrackerEvent[] = [e]
-        if (
-            this.targetReps !== undefined &&
-            this.isActive &&
-            e.count >= this.targetReps
-        ) {
-            const stop = this.activity.stopNow(at)
-            if (stop) {
-                this.stoppedAt = at
-                events.push(stop)
-            }
-        }
+        return [
+            { ...e, count: e.count - this.offset },
+            ...this.stopAtTarget(at),
+        ]
+    }
+
+    /** One rep counted by tapping (after the camera fell back). Starts the set if needed. */
+    tap(at: number): TrackerEvent[] {
+        if (this.isStopped) return []
+        const events: TrackerEvent[] = []
+        if (!this.isActive)
+            this.begin(
+                this.activity.startNow(at),
+                this.counting.snapshot().count,
+                events
+            )
+        const e = this.counting.tap(at)
+        events.push(
+            { ...e, count: e.count - this.offset },
+            ...this.stopAtTarget(at)
+        )
         return events
     }
 
     start(at: number): TrackerEvent[] {
-        if (this.activity.current.kind === 'active') return []
-        const e = this.activity.startNow(at)
-        this.startedAt = at
-        return [e]
+        if (this.isActive || this.isStopped) return []
+        const events: TrackerEvent[] = []
+        this.begin(
+            this.activity.startNow(at),
+            this.counting.snapshot().count,
+            events
+        )
+        return events
     }
 
     stop(at: number): TrackerEvent[] {
@@ -195,10 +246,9 @@ export class CameraSetTracker {
         const snap = this.counting.snapshot()
         const avgHz = this.rate.averageHz()
         return {
-            achieved: snap.count,
+            achieved: Math.max(0, this.count),
             corrections: snap.corrections,
-            countedBy:
-                this.rate.currentLevel === 'fallback' ? 'manual' : 'camera',
+            countedBy: this.fallenBack ? 'manual' : 'camera',
             ...(snap.meanRange !== undefined ? { range: snap.meanRange } : {}),
             ...(avgHz !== undefined ? { avgHz } : {}),
             ...(this.startedAt !== undefined
@@ -208,5 +258,38 @@ export class CameraSetTracker {
                 ? { stoppedAt: this.stoppedAt }
                 : {}),
         }
+    }
+
+    private begin(
+        started: ActivityEvent,
+        offset: number,
+        events: TrackerEvent[]
+    ): void {
+        if (started.type !== 'started') return
+        this.offset = offset
+        this.startedAt = started.at
+        events.push(started)
+    }
+
+    private stopAtTarget(at: number): TrackerEvent[] {
+        if (
+            this.targetReps === undefined ||
+            !this.isActive ||
+            this.count < this.targetReps
+        )
+            return []
+        const stop = this.activity.stopNow(at)
+        if (!stop) return []
+        this.stoppedAt = at
+        return [stop]
+    }
+
+    private pushRate(
+        transition: RateTransition | null,
+        events: TrackerEvent[]
+    ): void {
+        if (!transition) return
+        if (transition.to === 'fallback') this.fallenBack = true
+        events.push({ type: 'rate', ...transition })
     }
 }

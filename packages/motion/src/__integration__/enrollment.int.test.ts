@@ -126,38 +126,71 @@ describe('5-rep trial and advisor', () => {
         ).toEqual({ kind: 'accept' })
     })
 
-    it('suggests the next signal that counts correctly, then the other view, then re-recording', () => {
-        const advisor = new TrialAdvisor()
+    it("recalibrates the same signal to the user's own range first (B2)", () => {
         const broken = {
             ...proposal.best,
             thresholds: { low: 1000, high: 2000 },
         }
         const failed = new EnrollmentTrial().evaluate(broken, trialFrames)
         expect(failed.matches).toBe(false)
-        const advice = advisor.advise(proposal, broken, failed, trialFrames)
-        expect(['tryNextSignal', 'changeView']).toContain(advice.kind)
+        const advice = new TrialAdvisor().advise(
+            proposal,
+            broken,
+            failed,
+            trialFrames
+        )
+        expect(advice.kind).toBe('recalibrated')
+        const draft = advice.kind === 'recalibrated' ? advice.draft : broken
+        expect(new EnrollmentTrial().evaluate(draft, trialFrames).matches).toBe(
+            true
+        )
+    })
 
-        const onlyOne = { ...proposal, ranked: proposal.ranked.slice(0, 1) }
+    it('falls back to the next signal, then the other view, then re-recording', () => {
+        const advisor = new TrialAdvisor()
+        // A "trial" in which the user only stands still cannot be recalibrated.
+        const stillFrames = new SyntheticPoseStream(new Squat(), { seed: 43 })
+            .still(6000)
+            .frames()
+        const failed = new EnrollmentTrial().evaluate(
+            proposal.best,
+            stillFrames
+        )
+        expect(failed.counted).toBe(0)
         expect(
-            advisor.advise(
-                onlyOne,
-                onlyOne.ranked[0]!.draft!,
-                failed,
-                trialFrames
-            )
+            advisor.advise(proposal, proposal.best, failed, stillFrames)
         ).toEqual({ kind: 'changeView', view: 'front' })
         expect(
-            advisor.advise(
-                onlyOne,
-                onlyOne.ranked[0]!.draft!,
-                failed,
-                trialFrames,
-                ['side', 'front']
-            )
+            advisor.advise(undefined, proposal.best, failed, stillFrames, [
+                'side',
+                'front',
+            ])
         ).toEqual({ kind: 'reRecord' })
-        const front = { ...onlyOne.ranked[0]!.draft!, view: 'front' as const }
+        const front = { ...proposal.best, view: 'front' as const }
         expect(
-            advisor.advise(onlyOne, front, failed, trialFrames, ['front'])
+            advisor.advise(undefined, front, failed, stillFrames, ['front'])
         ).toEqual({ kind: 'changeView', view: 'side' })
+
+        // When another ranked signal counts the trial but the current one cannot be
+        // recalibrated, the advisor proposes that signal.
+        const second = proposal.ranked.find(
+            (c) => c.draft && c.signal !== proposal.best.signal
+        )!
+        const wrongSignal = {
+            ...proposal.best,
+            signal: {
+                kind: 'height' as const,
+                joints: [15],
+                side: 'avg' as const,
+            },
+        }
+        const trial = new EnrollmentTrial().evaluate(wrongSignal, trialFrames)
+        const advice = advisor.advise(
+            { ...proposal, ranked: [second] },
+            wrongSignal,
+            trial,
+            trialFrames
+        )
+        expect(['tryNextSignal', 'recalibrated']).toContain(advice.kind)
     })
 })

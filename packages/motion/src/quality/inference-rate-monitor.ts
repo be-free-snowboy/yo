@@ -39,6 +39,7 @@ export class InferenceRateMonitor {
     private belowSince: number | undefined
     private aboveSince: number | undefined
     private firstAt: number | undefined
+    private firstFrameAt: number | undefined
     private lastAt: number | undefined
     private total = 0
 
@@ -58,23 +59,23 @@ export class InferenceRateMonitor {
         this.stamps.push(timestampMs)
         this.total += 1
         this.firstAt ??= timestampMs
+        this.firstFrameAt ??= timestampMs
         this.lastAt = timestampMs
         return this.evaluate(timestampMs)
     }
 
     /**
-     * Re-evaluates without a new inference — call on a timer, because a stalled
-     * camera produces no `record` calls at all.
+     * Re-evaluates without a new inference — call on a timer from the moment the
+     * camera starts, because a stalled camera produces no `record` calls at all.
      */
     evaluate(now: number): RateTransition | null {
+        // The first evaluation arms the monitor, so a camera that never delivers a
+        // single frame is still detected (M7).
+        this.firstAt ??= now
         this.prune(now)
         const hz = this.hz(now)
         // Not enough history yet to judge the rate.
-        if (
-            this.firstAt === undefined ||
-            now - this.firstAt < this.options.windowMs
-        )
-            return null
+        if (now - this.firstAt < this.options.windowMs) return null
         const { targetHz, recoveryHz, sustainMs } = this.options
 
         if (hz < targetHz) {
@@ -108,12 +109,12 @@ export class InferenceRateMonitor {
     /** Mean rate over the whole set (stored as `SetLog.avgHz`). */
     averageHz(): number | undefined {
         if (
-            this.firstAt === undefined ||
+            this.firstFrameAt === undefined ||
             this.lastAt === undefined ||
-            this.lastAt === this.firstAt
+            this.lastAt === this.firstFrameAt
         )
             return undefined
-        return ((this.total - 1) * 1000) / (this.lastAt - this.firstAt)
+        return ((this.total - 1) * 1000) / (this.lastAt - this.firstFrameAt)
     }
 
     /** Pause during rest phases (inference is stopped to save heat), resume after. */
@@ -122,6 +123,7 @@ export class InferenceRateMonitor {
         this.belowSince = undefined
         this.aboveSince = undefined
         this.firstAt = undefined
+        this.firstFrameAt = undefined
         this.lastAt = undefined
         this.total = 0
         if (this.level !== 'fallback') this.level = 'normal'

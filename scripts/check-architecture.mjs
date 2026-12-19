@@ -37,6 +37,15 @@ const IMPURE_PATTERNS = [
         /\bsetTimeout\s*\(|\bsetInterval\s*\(/,
         'timers — use a Scheduler/Clock port',
     ],
+    [
+        /\bperformance\.now\s*\(/,
+        'performance.now() — take time from a Clock port or an argument',
+    ],
+    [
+        /\bcrypto\.(randomUUID|getRandomValues|subtle)\b/,
+        'crypto — take ids/randomness/hashing from a port',
+    ],
+    [/\bglobalThis\./, 'globalThis — no ambient globals in pure packages'],
 ]
 const PLATFORM_IMPORT =
     /^(react|react-native|expo|expo-[\w-]+|@expo\/[\w-]+|react-native-[\w-]+)(\/|$)/

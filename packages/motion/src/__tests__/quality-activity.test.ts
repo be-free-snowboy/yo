@@ -92,15 +92,22 @@ describe('SetActivityDetector', () => {
     it('cancels the countdown when the user leaves rest or the frame', () => {
         const d = new SetActivityDetector(0.2, undefined)
         for (let t = 0; t <= 1000; t += 100) d.update(sample(t, 0.01))
-        expect(d.update(sample(1100, null))).toEqual([
-            { type: 'countdownCancelled', at: 1100 },
+        // A single lost frame is tolerated (300 ms grace) …
+        expect(d.update(sample(1100, null))).toEqual([])
+        expect(d.update(sample(1200, 0.01))).toEqual([])
+        // … a longer loss cancels.
+        expect(d.update(sample(1300, null))).toEqual([])
+        expect(d.update(sample(1700, null))).toEqual([
+            { type: 'countdownCancelled', at: 1700 },
         ])
         expect(d.current.kind).toBe('waiting')
         // Moving (not still) never becomes ready.
         const moving = new SetActivityDetector(0.2, undefined)
         const events = []
         for (let t = 0; t <= 3000; t += 100)
-            events.push(...moving.update(sample(t, t % 200 === 0 ? 0 : 0.15)))
+            events.push(
+                ...moving.update(sample(t, 0.075 + 0.075 * Math.sin(t / 150)))
+            )
         expect(events).toEqual([])
     })
 
@@ -113,8 +120,8 @@ describe('SetActivityDetector', () => {
         const events = []
         for (let t = 5500; t <= 10_000; t += 250)
             events.push(...d.update(sample(t, 0, 1)))
-        // The rep's movement stays in the 1 s movement window until 6250 → idle 3 s later.
-        expect(events).toEqual([{ type: 'stopped', reason: 'idle', at: 9250 }])
+        // Last progress (the rep) at 5250; back at rest since → idle 3 s later.
+        expect(events).toEqual([{ type: 'stopped', reason: 'idle', at: 8250 }])
     })
 
     it('keeps going while the user is moving', () => {

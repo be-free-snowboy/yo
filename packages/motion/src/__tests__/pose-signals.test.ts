@@ -196,7 +196,8 @@ describe('OneEuroFilter', () => {
     it('ignores non-increasing timestamps and resets', () => {
         const f = new OneEuroFilter()
         f.filter(1, 10)
-        expect(f.filter(5, 10)).toBe(5)
+        expect(f.filter(5, 10)).toBe(1)
+        expect(f.filter(5, 5)).toBe(1)
         f.reset()
         expect(f.filter(3, 0)).toBe(3)
     })

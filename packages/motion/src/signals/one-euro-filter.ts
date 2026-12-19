@@ -36,15 +36,13 @@ export class OneEuroFilter {
     }
 
     filter(value: number, timestampMs: number): number {
-        if (
-            this.prevValue === undefined ||
-            this.prevTime === undefined ||
-            timestampMs <= this.prevTime
-        ) {
+        if (this.prevValue === undefined || this.prevTime === undefined) {
             this.prevValue = value
             this.prevTime = timestampMs
             return value
         }
+        // Duplicate or out-of-order samples carry no new information: keep the estimate.
+        if (timestampMs <= this.prevTime) return this.prevValue
         const dt = (timestampMs - this.prevTime) / 1000
         const rawDeriv = (value - this.prevValue) / dt
         const deriv =

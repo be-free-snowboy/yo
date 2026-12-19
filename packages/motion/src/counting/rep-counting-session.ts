@@ -1,9 +1,9 @@
 import type {
     MotionTemplate,
-    SignalSpec,
+    RepDurationRange,
     RepThresholds,
     RestSide,
-    RepDurationRange,
+    SignalSpec,
 } from '@yo/domain'
 import { BodyNormalizer, type NormalizedPose } from '../pose/body-normalizer'
 import type { PoseFrame } from '../pose/pose-frame'
@@ -14,7 +14,7 @@ import {
 import { OneEuroFilter, type OneEuroOptions } from '../signals/one-euro-filter'
 import { HysteresisRepCounter, type CounterPhase } from './hysteresis-counter'
 import { RepGate, type RejectionReason, type RepGateOptions } from './rep-gate'
-import { RestBaseline } from './rest-baseline'
+import { RestBaseline, type RestBaselineOptions } from './rest-baseline'
 
 /** What the counter needs from a motion template. */
 export type CountingSpec = Pick<
@@ -48,6 +48,12 @@ export type RepEvent =
           readonly delta: 1 | -1
           readonly at: number
       }
+    | { readonly type: 'tapped'; readonly count: number; readonly at: number }
+    | {
+          readonly type: 'baseline'
+          readonly reason: 'calibrated' | 'healed'
+          readonly at: number
+      }
 
 export interface FrameResult {
     readonly events: readonly RepEvent[]
@@ -57,12 +63,15 @@ export interface FrameResult {
     readonly value: number | null
     /** Unfiltered absolute signal value (null when not visible). */
     readonly raw: number | null
+    /** Absolute signal value, smoothed like `value` (for stillness before calibration). */
+    readonly smoothedRaw: number | null
     readonly phase: CounterPhase
 }
 
 export interface RepCountingSnapshot {
     readonly count: number
     readonly cameraReps: number
+    readonly taps: number
     readonly corrections: number
     readonly rejected: Readonly<Record<RejectionReason, number>>
     /** Mean range of motion of accepted reps (degrees or torso lengths). */
@@ -73,21 +82,35 @@ export interface RepCountingSnapshot {
 export interface RepCountingOptions {
     readonly filter: Partial<OneEuroOptions>
     readonly gate: Partial<RepGateOptions>
+    readonly baseline: Partial<RestBaselineOptions>
     /** Missing pose data for this long switches the status to `outOfFrame`. */
     readonly outOfFrameMs: number
 }
 
-const DEFAULTS: RepCountingOptions = { filter: {}, gate: {}, outOfFrameMs: 500 }
+const DEFAULTS: RepCountingOptions = {
+    filter: {},
+    gate: {},
+    baseline: {},
+    outOfFrameMs: 500,
+}
+
+/** Collaborators, injectable for tests and alternative pose sources (DIP). */
+export interface RepCountingDeps {
+    readonly factory: SignalExtractorFactory
+    readonly normalizer: BodyNormalizer
+}
 
 /**
- * Facade over the per-frame pipeline: normalize → extract → (baseline) → filter →
- * hysteresis → gates. One instance per set. Also records manual +/− corrections, the
- * count-quality diagnostic the spec asks for.
+ * Facade over the per-frame pipeline: normalize → extract → (rest baseline) → filter
+ * → hysteresis → gates. One instance per set. Also records manual +/− corrections
+ * (a count-quality diagnostic) and taps (the counting method after the 10 Hz gate
+ * falls back — taps are not corrections).
  */
 export class RepCountingSession {
-    private readonly normalizer = new BodyNormalizer()
+    private readonly normalizer: BodyNormalizer
     private readonly extractor: SignalExtractor
     private readonly filter: OneEuroFilter
+    private readonly rawFilter: OneEuroFilter
     private readonly counter: HysteresisRepCounter
     private readonly gate: RepGate
     private readonly baseline: RestBaseline | undefined
@@ -95,6 +118,7 @@ export class RepCountingSession {
 
     private count = 0
     private cameraReps = 0
+    private taps = 0
     private corrections = 0
     private readonly rangeSum = { total: 0, n: 0 }
     private readonly rejected: Record<RejectionReason, number> = {
@@ -110,15 +134,20 @@ export class RepCountingSession {
     constructor(
         readonly spec: CountingSpec,
         options: Partial<RepCountingOptions> = {},
-        factory = new SignalExtractorFactory()
+        deps: Partial<RepCountingDeps> = {}
     ) {
         this.options = { ...DEFAULTS, ...options }
-        this.extractor = factory.create(spec.signal)
+        this.normalizer = deps.normalizer ?? new BodyNormalizer()
+        this.extractor = (deps.factory ?? new SignalExtractorFactory()).create(
+            spec.signal
+        )
         this.filter = new OneEuroFilter(this.options.filter)
+        this.rawFilter = new OneEuroFilter(this.options.filter)
         this.counter = new HysteresisRepCounter(spec.thresholds, spec.restSide)
         this.gate = new RepGate(spec.repMs, this.options.gate)
+        const gap = spec.thresholds.high - spec.thresholds.low
         this.baseline = SignalExtractorFactory.needsBaseline(spec.signal)
-            ? new RestBaseline()
+            ? new RestBaseline(spec.restSide, gap, this.options.baseline)
             : undefined
         this.status = this.baseline ? 'calibrating' : 'tracking'
     }
@@ -132,9 +161,20 @@ export class RepCountingSession {
         return this.baseline?.isCalibrated ?? true
     }
 
-    /** Seeds the rest baseline (raw height) from the ready-pose window. */
+    get phase(): CounterPhase {
+        return this.counter.currentPhase
+    }
+
+    /** (Re)seeds the rest baseline (raw height) from the ready-pose window. */
     calibrateBaseline(rawRestValue: number): void {
-        this.baseline?.calibrate(rawRestValue)
+        if (!this.baseline) return
+        const first = !this.baseline.isCalibrated
+        this.baseline.calibrate(rawRestValue)
+        if (!first) {
+            // A new rest level invalidates the filter state and any half excursion.
+            this.filter.reset()
+            this.counter.reset()
+        }
         if (this.status === 'calibrating') this.status = 'tracking'
     }
 
@@ -143,6 +183,7 @@ export class RepCountingSession {
         const t = frame.timestampMs
         const pose: NormalizedPose | null = this.normalizer.normalize(frame)
         const raw = pose ? this.extractor.extract(pose) : null
+        this.lastTimestamp = t
 
         if (raw === null) {
             this.trackGap(t)
@@ -152,26 +193,35 @@ export class RepCountingSession {
             ) {
                 this.setStatus('outOfFrame', t, events)
             }
-            this.lastTimestamp = t
-            return this.result(events, null, null)
+            return this.result(events, null, null, null)
         }
 
+        const scale = this.extractor.naturalScale
+        const smoothedRaw = this.rawFilter.filter(raw / scale, t) * scale
         if (this.lastVisibleAt !== undefined)
             this.longestGapInRep = Math.max(
                 this.longestGapInRep,
                 t - this.lastVisibleAt
             )
         this.lastVisibleAt = t
-        this.lastTimestamp = t
 
-        if (this.baseline && !this.baseline.offer(raw)) {
-            this.setStatus('calibrating', t, events)
-            return this.result(events, null, raw)
+        if (this.baseline) {
+            const change = this.baseline.observe(raw, t)
+            if (change) {
+                events.push({ type: 'baseline', reason: change, at: t })
+                if (change === 'healed') {
+                    this.filter.reset()
+                    this.counter.reset()
+                }
+            }
+            if (!this.baseline.isCalibrated) {
+                this.setStatus('calibrating', t, events)
+                return this.result(events, null, raw, smoothedRaw)
+            }
         }
         this.setStatus('tracking', t, events)
 
         const relative = raw - (this.baseline?.current ?? 0)
-        const scale = this.extractor.naturalScale
         const value = this.filter.filter(relative / scale, t) * scale
         const candidate = this.counter.update(value, t)
         // Follow slow drift only while clearly settled at rest, never during the excursion.
@@ -206,7 +256,7 @@ export class RepCountingSession {
                 })
             }
         }
-        return this.result(events, value, raw)
+        return this.result(events, value, raw, smoothedRaw)
     }
 
     /** Manual +/− from the big on-screen buttons; never goes below zero. */
@@ -220,10 +270,20 @@ export class RepCountingSession {
         return { type: 'adjusted', count: this.count, delta, at }
     }
 
+    /** One rep counted by tapping (camera fallback). Not a correction. */
+    tap(
+        at: number = this.lastTimestamp ?? 0
+    ): Extract<RepEvent, { type: 'tapped' }> {
+        this.count += 1
+        this.taps += 1
+        return { type: 'tapped', count: this.count, at }
+    }
+
     snapshot(): RepCountingSnapshot {
         return {
             count: this.count,
             cameraReps: this.cameraReps,
+            taps: this.taps,
             corrections: this.corrections,
             rejected: { ...this.rejected },
             meanRange:
@@ -232,10 +292,6 @@ export class RepCountingSession {
                     : undefined,
             status: this.status,
         }
-    }
-
-    get phase(): CounterPhase {
-        return this.counter.currentPhase
     }
 
     /** Whether a filtered value lies in the rest region (used by set activity detection). */
@@ -273,7 +329,8 @@ export class RepCountingSession {
     private result(
         events: RepEvent[],
         value: number | null,
-        raw: number | null
+        raw: number | null,
+        smoothedRaw: number | null
     ): FrameResult {
         return {
             events,
@@ -281,6 +338,7 @@ export class RepCountingSession {
             status: this.status,
             value,
             raw,
+            smoothedRaw,
             phase: this.counter.currentPhase,
         }
     }

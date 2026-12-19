@@ -16,6 +16,7 @@ import { OneEuroFilter } from '../signals/one-euro-filter'
 import { HysteresisRepCounter } from '../counting/hysteresis-counter'
 import { DEFAULT_CANDIDATES } from './candidates'
 import { median, periodicity, quantile, resample } from './series'
+import { estimateNoise } from '../signals/noise'
 
 export class EnrollmentError extends DomainError {}
 
@@ -57,6 +58,8 @@ export interface EnrollmentOptions {
     readonly minCoverage: number
     readonly minPeriodicity: number
     readonly minAmplitude: number
+    /** The range must also exceed this many times the measured sensor noise σ. */
+    readonly minSignalToNoise: number
     readonly minReps: number
     /** Plausible rep period band, ms. */
     readonly minPeriodMs: number
@@ -73,6 +76,7 @@ export const ENROLLMENT_DEFAULTS: EnrollmentOptions = {
     minCoverage: 0.8,
     minPeriodicity: 0.35,
     minAmplitude: 0.12,
+    minSignalToNoise: 5,
     minReps: 3,
     minPeriodMs: 500,
     maxPeriodMs: 8000,
@@ -191,6 +195,7 @@ export class MotionEnrollment {
                   Math.round((this.options.maxPeriodMs * ANALYSIS_HZ) / 1000)
               )
             : { strength: 0, lag: 0 }
+        const noise = estimateNoise(samples.map((s) => s.v))
         const score = per.strength * Math.min(amplitude, 1.5)
         const base = {
             signal,
@@ -202,7 +207,8 @@ export class MotionEnrollment {
         }
         if (
             per.strength < this.options.minPeriodicity ||
-            amplitude < this.options.minAmplitude
+            amplitude < this.options.minAmplitude ||
+            range < this.options.minSignalToNoise * noise
         )
             return base
 

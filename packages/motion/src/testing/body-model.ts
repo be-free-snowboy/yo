@@ -28,6 +28,14 @@ export const ADULT: BodyDimensions = {
     footLength: 0.22,
 }
 
+/** An adult whose trunk is `torso` metres (limbs scaled proportionally). */
+export function bodyWithTorso(torso: number): BodyDimensions {
+    const k = torso / ADULT.torso
+    return Object.fromEntries(
+        Object.entries(ADULT).map(([key, value]) => [key, value * k])
+    ) as unknown as BodyDimensions
+}
+
 export interface Vec {
     x: number
     y: number
