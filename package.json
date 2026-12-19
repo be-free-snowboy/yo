@@ -47,7 +47,8 @@
         "pkg:version": "changeset version",
         "pkg:publish": "changeset publish",
         "pre-commit": "lint-staged",
-        "check:architecture": "node scripts/check-architecture.mjs"
+        "check:architecture": "node scripts/check-architecture.mjs",
+        "check:voice": "node scripts/render-voice-clips.mjs --check"
     },
     "packageManager": "pnpm@10.20.0",
     "devDependencies": {

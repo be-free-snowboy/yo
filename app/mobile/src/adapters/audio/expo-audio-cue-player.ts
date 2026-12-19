@@ -5,13 +5,22 @@ import {
     setAudioModeAsync,
     type AudioPlayer,
 } from 'expo-audio'
+import * as Speech from 'expo-speech'
 import { Platform } from 'react-native'
 import { AssetClipLibrary } from './asset-clip-library'
-import { CueQueue, type ClipLibrary } from './cue-queue'
+import {
+    CueQueue,
+    type ClipLibrary,
+    type ClipTexts,
+    type Playable,
+} from './cue-queue'
 import { CueTimeline, systemTimer, type Timer } from './cue-timeline'
+import { voiceClipText } from './voice-clip-texts'
 
 /** Longest a single clip may take before the queue moves on (a stuck player). */
 const CLIP_TIMEOUT_MS = 8000
+/** Spoken fallback: a generous time per character before the queue moves on. */
+const SPEECH_MS_PER_CHAR = 250
 /** The silent loop that keeps the audio session (and the timeline) alive when locked. */
 const KEEP_ALIVE_CLIP = 'sfx.silence'
 
@@ -24,6 +33,9 @@ const KEEP_ALIVE_CLIP = 'sfx.silence'
  *   the screen off. On Android the player is also the lock-screen media session, which
  *   Android requires for audio beyond ~3 minutes in the background (spec).
  * - Order and priority: `CueQueue`; timing: `CueTimeline`.
+ * - A clip that was not rendered yet is spoken by the system voice (expo-speech) from
+ *   the manifest text. That keeps a development build coaching aloud; rendered clips
+ *   stay the production path, because system speech may stop on a locked iPhone.
  */
 export class ExpoAudioCuePlayer implements AudioCuePlayer {
     private readonly queue: CueQueue
@@ -35,9 +47,10 @@ export class ExpoAudioCuePlayer implements AudioCuePlayer {
 
     constructor(
         private readonly library: ClipLibrary = new AssetClipLibrary(),
-        timer: Timer = systemTimer
+        timer: Timer = systemTimer,
+        texts: ClipTexts = voiceClipText
     ) {
-        this.queue = new CueQueue(library)
+        this.queue = new CueQueue(library, texts)
         this.timeline = new CueTimeline((cue) => this.enqueue(cue), timer)
     }
 
@@ -76,17 +89,46 @@ export class ExpoAudioCuePlayer implements AudioCuePlayer {
         this.playing = true
         try {
             for (
-                let source = this.queue.next();
-                source !== undefined;
-                source = this.queue.next()
+                let item = this.queue.next();
+                item !== undefined;
+                item = this.queue.next()
             )
-                await this.play(source)
+                await this.play(item)
         } finally {
             this.playing = false
         }
     }
 
-    private play(source: number): Promise<void> {
+    private play(item: Playable): Promise<void> {
+        return item.kind === 'clip'
+            ? this.playClip(item.source)
+            : this.speak(item.text)
+    }
+
+    private speak(text: string): Promise<void> {
+        return new Promise<void>((resolve) => {
+            const done = () => {
+                clearTimeout(guard)
+                resolve()
+            }
+            const guard = setTimeout(
+                done,
+                Math.max(CLIP_TIMEOUT_MS, text.length * SPEECH_MS_PER_CHAR)
+            )
+            try {
+                Speech.speak(text, {
+                    language: 'ko-KR',
+                    onDone: done,
+                    onStopped: done,
+                    onError: done,
+                })
+            } catch {
+                done()
+            }
+        })
+    }
+
+    private playClip(source: number): Promise<void> {
         const player = (this.voice ??= createAudioPlayer(null))
         return new Promise<void>((resolve) => {
             const done = () => {

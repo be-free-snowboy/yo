@@ -1,6 +1,7 @@
 import type { VoiceCue } from '@yo/coach'
 import { CueQueue } from '../audio/cue-queue'
 import { CueTimeline, type Timer } from '../audio/cue-timeline'
+import { voiceClipText } from '../audio/voice-clip-texts'
 
 const cue = (
     key: VoiceCue['key'],
@@ -17,13 +18,15 @@ const library = (ids: string[]) => ({
         ids.includes(id) ? ids.indexOf(id) + 1 : undefined,
 })
 
+const clip = (source: number) => ({ kind: 'clip', source })
+
 describe('CueQueue', () => {
-    it('plays clips in order and skips (but remembers) clips that were not rendered', () => {
+    it('plays clips in order and skips (but remembers) clips without audio or text', () => {
         const queue = new CueQueue(library(['a', 'c']))
         queue.push(cue('half', ['a', 'b', 'c']))
         expect([queue.next(), queue.next(), queue.next()]).toEqual([
-            1,
-            2,
+            clip(1),
+            clip(2),
             undefined,
         ])
         expect(queue.missing).toEqual(['b'])
@@ -34,10 +37,45 @@ describe('CueQueue', () => {
         queue.push(cue('half', ['half']))
         queue.push(cue('countdown', ['count.3', 'sfx.tick'], 'high'))
         expect([queue.next(), queue.next(), queue.next()]).toEqual([
-            2,
-            3,
+            clip(2),
+            clip(3),
             undefined,
         ])
+    })
+
+    it('speaks unrendered clips from the manifest text, joined until a rendered clip', () => {
+        const texts: Record<string, string> = {
+            'count.3': '3',
+            'set.of': '세트 중',
+            'amount.reps.10': '10회.',
+        }
+        const queue = new CueQueue(library(['sfx.tick']), (id) => texts[id])
+        queue.push(cue('countdown', ['count.3', 'sfx.tick'], 'high'))
+        queue.push(cue('setStart', ['set.of', 'amount.reps.10', 'unknown']))
+        expect([
+            queue.next(),
+            queue.next(),
+            queue.next(),
+            queue.next(),
+        ]).toEqual([
+            { kind: 'speech', text: '3' },
+            clip(1),
+            { kind: 'speech', text: '세트 중 10회.' },
+            undefined,
+        ])
+        expect(queue.missing).toEqual([
+            'count.3',
+            'set.of',
+            'amount.reps.10',
+            'unknown',
+        ])
+    })
+
+    it('reads the fallback text from the voice manifest', () => {
+        // `pnpm check:voice` keeps the manifest in step with the coach's catalogue.
+        expect(voiceClipText('amount.reps.10')).toBe('10회.')
+        expect(voiceClipText('phrase.finish')).toBe('오늘 운동 끝.')
+        expect(voiceClipText('no.such.clip')).toBeUndefined()
     })
 })
 

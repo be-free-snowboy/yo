@@ -14,10 +14,19 @@
  * 4. Regenerates `app/mobile/src/adapters/audio/voice-clip-assets.ts`, the asset map the
  *    audio adapter imports, listing only clips that exist on disk.
  *
- * Usage: node scripts/render-voice-clips.mjs [--manifest-only] [--force]
+ * Usage: node scripts/render-voice-clips.mjs [--manifest-only] [--force] [--check]
+ *
+ * `--check` writes nothing and fails when the committed manifest no longer matches the
+ * catalogue (CI). Unrendered clips are spoken by the system voice from the manifest.
  */
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import {
+    existsSync,
+    mkdirSync,
+    readFileSync,
+    readdirSync,
+    writeFileSync,
+} from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { runnerImport } from 'vite'
@@ -191,12 +200,28 @@ function writeAssetModule() {
     return files.length
 }
 
-mkdirSync(clipsDir, { recursive: true })
 const manifest = await buildManifest()
-writeFileSync(
-    join(voiceDir, 'manifest.json'),
-    `${JSON.stringify({ format: 'yo-voice-manifest', version: 1, locale: 'ko-KR', voice: VOICE, clips: manifest }, null, 4)}\n`
-)
+const manifestPath = join(voiceDir, 'manifest.json')
+const manifestText = `${JSON.stringify({ format: 'yo-voice-manifest', version: 1, locale: 'ko-KR', voice: VOICE, clips: manifest }, null, 4)}\n`
+if (args.has('--check')) {
+    // CI: the committed manifest must match the coach's catalogue, since the speech
+    // fallback and the clip renderer both read it.
+    const current = existsSync(manifestPath)
+        ? readFileSync(manifestPath, 'utf8')
+        : ''
+    if (current !== manifestText) {
+        console.error(
+            'assets/voice/manifest.json is out of date: run `pnpm --filter @yo/mobile voice:render`.'
+        )
+        process.exit(1)
+    }
+    console.log(
+        `voice manifest matches the cue catalogue (${Object.keys(manifest).length} clips) ✓`
+    )
+    process.exit(0)
+}
+mkdirSync(clipsDir, { recursive: true })
+writeFileSync(manifestPath, manifestText)
 writeEffects()
 const { say, missing } = render(manifest)
 const listed = writeAssetModule()
