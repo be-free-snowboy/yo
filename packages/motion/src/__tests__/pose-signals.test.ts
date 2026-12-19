@@ -48,6 +48,23 @@ describe('BodyNormalizer', () => {
         expect(isCompleteFrame({ ...frame(0), aspectRatio: 0 })).toBe(false)
     })
 
+    it('averages the first frames evenly, then smooths slowly (trial #5, M8)', () => {
+        const n = new BodyNormalizer()
+        const torso = (t: number, shoulderY: number) =>
+            n.normalize(
+                frame(t, {
+                    [L.LEFT_SHOULDER]: { y: shoulderY },
+                    [L.RIGHT_SHOULDER]: { y: shoulderY },
+                })
+            )!.torsoLength
+        expect(torso(0, 0.3)).toBeCloseTo(0.2)
+        expect(torso(1, 0.1)).toBeCloseTo(0.3) // mean of 0.2 and 0.4
+        expect(torso(2, 0.3)).toBeCloseTo(0.8 / 3)
+        for (let t = 3; t < 600; t++) torso(t, 0.3)
+        // Settled at 0.2, one deviant frame moves the scale by 2 % of the deviation.
+        expect(torso(600, 0.1)).toBeCloseTo(0.2 + 0.02 * 0.2, 5)
+    })
+
     it('smooths the torso scale between frames and can reset', () => {
         const n = new BodyNormalizer({ scaleSmoothing: 0.5 })
         n.normalize(frame(0))

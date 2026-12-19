@@ -29,4 +29,22 @@ describe('RepConsistency (trial #4, M8)', () => {
         c.reset()
         expect(c.evaluate(0.15, 1000)).toBeNull()
     })
+
+    it('an opening pair confirms only when the two reps have the same shape (trial #5, M8)', () => {
+        const c = new RepConsistency(400, 0.1)
+        const real = { range: 0.3, durationMs: 1000, farMs: 400 }
+        expect(
+            c.confirms(real, { range: 0.2, durationMs: 700, farMs: 150 })
+        ).toBe(true)
+        // Half the range, under half the duration, or barely any hold: noise.
+        expect(c.confirms(real, { ...real, range: 0.14 })).toBe(false)
+        expect(c.confirms(real, { ...real, durationMs: 350 })).toBe(false)
+        expect(c.confirms(real, { ...real, farMs: 40 })).toBe(false)
+        expect(
+            c.confirms(
+                { range: 0, durationMs: 0, farMs: 0 },
+                { range: 0, durationMs: 0, farMs: 0 }
+            )
+        ).toBe(true)
+    })
 })

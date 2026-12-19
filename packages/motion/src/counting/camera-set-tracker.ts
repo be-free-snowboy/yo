@@ -6,6 +6,7 @@ import {
     type ActivityOptions,
     ACTIVITY_DEFAULTS,
     NOISE_WINDOW_MS,
+    type LevelSpread,
 } from '../activity/set-activity-detector'
 import {
     InferenceRateMonitor,
@@ -53,6 +54,15 @@ export interface CameraSetOptions {
      * at least 3.3 σ.
      */
     readonly minRestMargin: number
+    /**
+     * Least distance from rest to the far threshold, in units of the rest noise's
+     * tail (p99 of |level − median| over the still window; trial #5, M8). Below 1 the
+     * noise of a user standing still already reaches the far side, where only a rep
+     * should go: the camera cannot tell a rep from noise, and the set falls back to
+     * taps. Judged on still windows only (ready pose, still calibration), because a
+     * window taken from history may hold movement.
+     */
+    readonly minFarTailMargin: number
 }
 
 const DEFAULTS: CameraSetOptions = {
@@ -62,6 +72,7 @@ const DEFAULTS: CameraSetOptions = {
     startOnFirstRep: true,
     stillCalibrationMs: 1000,
     minRestMargin: 1.3,
+    minFarTailMargin: 1,
 }
 
 /** Rest noise σ multiples still read as rest by the activity detector. */
@@ -173,7 +184,9 @@ export class CameraSetTracker {
                 const unreliable = this.checkRestNoise(
                     0,
                     t,
-                    this.activity.levelNoise(t, NOISE_WINDOW_MS)
+                    this.activity.levelSpread(t, NOISE_WINDOW_MS),
+                    // The history may hold movement: its tail is not rest noise.
+                    false
                 )
                 if (unreliable) {
                     events.push(unreliable)
@@ -193,8 +206,10 @@ export class CameraSetTracker {
                     this.activity.current.kind === 'countdown'
                 )
                     continue
+                // A confirmed opening pair arrives together: the set started with
+                // the first of them.
                 this.begin(
-                    this.activity.startNow(t - e.durationMs),
+                    this.activity.startNow(e.at - e.durationMs),
                     e.count - 1,
                     events
                 )
@@ -209,9 +224,14 @@ export class CameraSetTracker {
             // treat a still body as "at rest" (the ready pose calibrates the baseline).
             value: calibrated ? result.value : result.smoothedRaw,
             raw: result.smoothedRaw,
-            atRest: calibrated
-                ? result.value !== null && this.isRestForActivity(result.value)
-                : result.smoothedRaw !== null,
+            // A rep waiting for its confirming pair means the user may be moving: no
+            // ready pose (and no baseline recalibration) until it is settled.
+            atRest:
+                !(this.counting.hasPendingRep && !this.isActive) &&
+                (calibrated
+                    ? result.value !== null &&
+                      this.isRestForActivity(result.value)
+                    : result.smoothedRaw !== null),
             reps: this.isActive ? result.count - this.offset : 0,
         }
         for (const e of this.activity.update(sample)) {
@@ -220,11 +240,12 @@ export class CameraSetTracker {
                 const unreliable = this.checkRestNoise(
                     e.restValue,
                     e.at,
-                    this.activity.levelNoise(
+                    this.activity.levelSpread(
                         e.at,
                         this.options.activity.readyHoldMs ??
                             ACTIVITY_DEFAULTS.readyHoldMs
-                    )
+                    ),
+                    true
                 )
                 if (unreliable) {
                     events.push(e, unreliable)
@@ -232,6 +253,9 @@ export class CameraSetTracker {
                 }
             }
             if (e.type === 'started') {
+                // A rep still waiting for confirmation came before the set: it
+                // never counts, and the set's first rep waits for its own pair.
+                this.counting.discardPending()
                 this.begin(e, this.counting.snapshot().count, events)
                 continue
             }
@@ -249,7 +273,11 @@ export class CameraSetTracker {
                     rest.restRaw,
                     t,
                     // Only the still window itself is known to be rest.
-                    this.activity.levelNoise(t, this.options.stillCalibrationMs)
+                    this.activity.levelSpread(
+                        t,
+                        this.options.stillCalibrationMs
+                    ),
+                    true
                 )
                 if (unreliable) events.push(unreliable)
             }
@@ -368,20 +396,27 @@ export class CameraSetTracker {
     private checkRestNoise(
         restRaw: number,
         at: number,
-        noise: number
+        spread: LevelSpread,
+        still: boolean
     ): Extract<TrackerEvent, { type: 'unreliable' }> | undefined {
         if (this.fallenBack) return undefined
+        const noise = spread.sigma
         if (!(noise > 0)) return undefined
         this.restNoise = Math.max(this.restNoise, noise)
-        const near =
-            this.spec.restSide === 'low'
-                ? this.spec.thresholds.low
-                : this.spec.thresholds.high
-        const distance = this.counting.usesBaseline
-            ? Math.abs(near)
-            : Math.abs(near - restRaw)
-        const margin = distance / noise
-        if (margin >= this.options.minRestMargin) return undefined
+        const { low, high } = this.spec.thresholds
+        const [near, far] =
+            this.spec.restSide === 'low' ? [low, high] : [high, low]
+        const rest = this.counting.usesBaseline ? 0 : restRaw
+        const margin = Math.abs(near - rest) / noise
+        const farMargin =
+            still && spread.tail > 0
+                ? Math.abs(far - rest) / spread.tail
+                : Number.POSITIVE_INFINITY
+        if (
+            margin >= this.options.minRestMargin &&
+            farMargin >= this.options.minFarTailMargin
+        )
+            return undefined
         this.fallenBack = true
         return { type: 'unreliable', reason: 'restNoise', at, margin }
     }

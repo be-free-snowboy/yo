@@ -6,6 +6,7 @@ import {
     RepGate,
     RestBaseline,
     countingSpec,
+    type RepEvent,
 } from '../index'
 import { frame } from './helpers'
 import { SeededRandom } from '../testing/random'
@@ -52,6 +53,23 @@ describe('HysteresisRepCounter', () => {
     })
 })
 
+describe('HysteresisRepCounter — hold at the far side (trial #5, M8)', () => {
+    it('measures the time spent beyond the far threshold between samples that are both beyond it', () => {
+        const c = new HysteresisRepCounter({ low: 0.3, high: 0.7 }, 'low')
+        const at = (values: number[]) =>
+            values.map((v, i) => c.update(v, i * 100)).find(Boolean)
+        // 0.75 → 0.8 → 0.9 is 200 ms beyond 0.7; the lone 0.71 after a dip adds nothing.
+        expect(at([0, 0.75, 0.8, 0.9, 0.5, 0.71, 0.2])).toMatchObject({
+            farMs: 200,
+        })
+        // A spike that crosses the far threshold on one sample holds 0 ms.
+        const spike = new HysteresisRepCounter({ low: 0.3, high: 0.7 }, 'low')
+        expect(
+            [0, 0.8, 0.2].map((v, i) => spike.update(v, i * 100)).find(Boolean)
+        ).toMatchObject({ farMs: 0 })
+    })
+})
+
 describe('RepGate', () => {
     const gate = new RepGate({ min: 1000, max: 4000 })
     const cand = (durationMs: number) => ({
@@ -60,6 +78,7 @@ describe('RepGate', () => {
         durationMs,
         extreme: 1,
         restValue: 0,
+        farMs: durationMs / 2,
     })
     it('accepts plausible reps and rejects too fast, too slow and occluded ones', () => {
         expect(gate.evaluate(cand(1500), 0)).toBeNull()
@@ -67,6 +86,12 @@ describe('RepGate', () => {
         expect(gate.evaluate(cand(7000), 0)).toBe('tooSlow')
         expect(gate.evaluate(cand(1500), 800)).toBe('outOfFrame')
         expect(gate.evaluate(cand(700), 0)).toBeNull()
+    })
+
+    it('rejects a rep that touched the far side without holding it (trial #5, M8)', () => {
+        // The hold must last 0.3 × repMs.min = 300 ms.
+        expect(gate.evaluate({ ...cand(1500), farMs: 300 }, 0)).toBeNull()
+        expect(gate.evaluate({ ...cand(1500), farMs: 120 }, 0)).toBe('brief')
     })
 })
 
@@ -205,6 +230,117 @@ describe('RepCountingSession', () => {
         ]
         expect(events.map((e) => e.type)).toEqual(['status', 'rejected'])
         expect(s.snapshot().rejected.outOfFrame).toBe(1)
+    })
+
+    describe('the opening pair (trial #5, M8)', () => {
+        const session = (confirmFirstRep = true) =>
+            new RepCountingSession(knee, {
+                filter: { minCutoff: 50, beta: 0 },
+                confirmFirstRep,
+            })
+        /** Rest, a bend held `bentFrames` × 50 ms, rest; returns the events. */
+        const rep = (s: RepCountingSession, t0: number, bentFrames = 20) => {
+            const events: RepEvent[] = []
+            let t = t0
+            for (let i = 0; i < 10; i++)
+                events.push(...s.ingest(straight((t += 50))).events)
+            for (let i = 0; i < bentFrames; i++)
+                events.push(...s.ingest(bent((t += 50))).events)
+            for (let i = 0; i < 10; i++)
+                events.push(...s.ingest(straight((t += 50))).events)
+            return { events, end: t }
+        }
+        const reps = (events: readonly RepEvent[]) =>
+            events.filter(
+                (e): e is Extract<RepEvent, { type: 'rep' }> => e.type === 'rep'
+            )
+
+        it('holds the first rep and counts it with the second, in the same frame', () => {
+            const s = session()
+            const first = rep(s, 0)
+            expect(reps(first.events)).toEqual([])
+            expect(s.hasPendingRep).toBe(true)
+            expect(s.snapshot().count).toBe(0)
+            const second = rep(s, first.end)
+            const counted = reps(second.events)
+            expect(counted.map((e) => e.count)).toEqual([1, 2])
+            // The first keeps its own time: it ended a whole rep earlier.
+            expect(counted[0]!.at).toBeLessThan(counted[1]!.at - 1000)
+            expect(s.hasPendingRep).toBe(false)
+            expect(reps(rep(s, second.end).events)).toHaveLength(1)
+            expect(s.snapshot()).toMatchObject({ count: 3, cameraReps: 3 })
+        })
+
+        it('drops a lone rep that no second rep follows within repMs.max', () => {
+            const s = session()
+            let { end } = rep(s, 0)
+            const later = []
+            for (let i = 0; i < 120; i++)
+                later.push(...s.ingest(straight((end += 50))).events)
+            expect(later).toContainEqual(
+                expect.objectContaining({
+                    type: 'rejected',
+                    reason: 'unconfirmed',
+                })
+            )
+            expect(s.hasPendingRep).toBe(false)
+            expect(s.snapshot().rejected.unconfirmed).toBe(1)
+            // The next rep starts a new pair; nothing was counted.
+            expect(reps(rep(s, end).events)).toEqual([])
+            expect(s.snapshot().count).toBe(0)
+        })
+
+        it('a rep of another shape does not confirm the waiting one, and must pass the first-rep checks to replace it', () => {
+            const s = session()
+            let { end } = rep(s, 0, 30)
+            // 8 × 50 ms bent: a third of the first rep's duration, under repMs.min.
+            const short = rep(s, end, 8)
+            expect(reps(short.events)).toEqual([])
+            expect(
+                short.events.filter((e) => e.type === 'rejected')
+            ).toMatchObject([{ reason: 'unconfirmed' }, { reason: 'tooFast' }])
+            expect(s.hasPendingRep).toBe(false)
+            end = rep(s, short.end, 30).end
+            expect(reps(rep(s, end, 30).events).map((e) => e.count)).toEqual([
+                1, 2,
+            ])
+        })
+
+        it('confirmFirstRep: false counts the first rep at once', () => {
+            const s = session(false)
+            expect(reps(rep(s, 0).events)).toHaveLength(1)
+        })
+
+        it('a new rest level forgets the waiting rep', () => {
+            const s = new RepCountingSession(
+                countingSpec(
+                    { kind: 'height', joints: [L.LEFT_HIP], side: 'avg' },
+                    { low: 0.1, high: 0.3 },
+                    'low',
+                    { min: 300, max: 5000 }
+                ),
+                { baseline: { mode: 'external' } }
+            )
+            s.calibrateBaseline(2.5)
+            let t = 0
+            // The whole body rises (rigid torso), as on a step.
+            const hip = (y: number) =>
+                frame((t += 50), {
+                    [L.LEFT_HIP]: { y },
+                    [L.RIGHT_HIP]: { y },
+                    [L.LEFT_SHOULDER]: { y: y - 0.2 },
+                    [L.RIGHT_SHOULDER]: { y: y - 0.2 },
+                })
+            for (let i = 0; i < 10; i++) s.ingest(hip(0.5))
+            for (let i = 0; i < 20; i++) s.ingest(hip(0.4))
+            for (let i = 0; i < 10; i++) s.ingest(hip(0.5))
+            expect(s.hasPendingRep).toBe(true)
+            s.calibrateBaseline(2.4)
+            expect(s.hasPendingRep).toBe(false)
+            s.ingest(hip(0.5))
+            s.discardPending()
+            expect(s.snapshot().count).toBe(0)
+        })
     })
 
     it('calibrates height signals before counting', () => {
