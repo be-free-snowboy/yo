@@ -1,4 +1,5 @@
-import type { WorkoutRunner } from './workout-runner'
+import { Targets } from '@yo/domain'
+import type { Cursor, WorkoutRunner } from './workout-runner'
 
 /**
  * State for the lock-screen / Dynamic Island Live Activity (iOS) or the ongoing
@@ -77,47 +78,99 @@ export interface PlannedNotification {
     readonly body: string
 }
 
+/** Every id this schedule uses starts with this, so the app can cancel them all at once. */
+export const PHASE_END_ID_PREFIX = 'yo.phase-end'
+
 /**
- * Local notifications to pre-schedule for the current timed phase (spec: "세트가 끝나는
- * 시각에 로컬 알림을 미리 예약"), so sound and vibration fire even if the app is
- * suspended or killed. Re-plan after every phase change, pause, resume or skip.
+ * Local notifications to pre-schedule (spec "세트가 끝나는 시각에 로컬 알림을 미리
+ * 예약해, 앱이 멈춰도 소리와 진동으로 알립니다"): every deadline of the timed chain
+ * ahead — countdown, timed sets and rests — up to the next camera/manual set (whose end
+ * depends on the user) or the end of the workout. So the user keeps hearing the workout
+ * even if the app is killed (trial #2, M2).
+ *
+ * Re-plan after every phase change, pause, resume or skip: cancel by
+ * `PHASE_END_ID_PREFIX`, then schedule the returned list. Paused → nothing.
  */
 export class PhaseEndSchedule {
     plan(runner: WorkoutRunner, now: number): PlannedNotification[] {
+        const items = runner.program.items
+        const name = (c: Cursor) => items[c.item]?.exercise.name ?? ''
+        const label = (c: Cursor) => `${name(c)} ${c.set + 1}세트`
+        const isTimed = (c: Cursor) => items[c.item]?.mode === 'timer'
+        const workMs = (c: Cursor) =>
+            items[c.item]?.dose.target.type === 'time'
+                ? Targets.amount(items[c.item]!.dose.target) * 1000
+                : 0
+        const next = (c: Cursor): Cursor | undefined => {
+            const item = items[c.item]
+            if (item && c.set + 1 < item.dose.sets)
+                return { item: c.item, set: c.set + 1 }
+            return c.item + 1 < items.length
+                ? { item: c.item + 1, set: 0 }
+                : undefined
+        }
+        const id = (c: Cursor, kind: string) =>
+            `${PHASE_END_ID_PREFIX}.${c.item}.${c.set}.${kind}`
+        const out: PlannedNotification[] = []
+
+        /** From the end of a timed work set at `t`, follow the chain. */
+        const afterWork = (c: Cursor, t: number): void => {
+            const n = next(c)
+            if (!n) {
+                out.push({
+                    id: id(c, 'work'),
+                    at: t,
+                    title: '오늘 운동 끝',
+                    body: `${label(c)}까지 모두 마쳤어요.`,
+                })
+                return
+            }
+            const restMs = (items[c.item]?.dose.restSec ?? 0) * 1000
+            if (restMs === 0) {
+                out.push({
+                    id: id(c, 'work'),
+                    at: t,
+                    title: `${label(c)} 완료`,
+                    body: `바로 ${label(n)}를 시작해요.`,
+                })
+                workFrom(n, t)
+                return
+            }
+            out.push({
+                id: id(c, 'work'),
+                at: t,
+                title: `${label(c)} 완료`,
+                body: `휴식 ${restMs / 1000}초.`,
+            })
+            restEnd(n, t + restMs)
+        }
+        const restEnd = (n: Cursor, t: number): void => {
+            out.push({
+                id: id(n, 'rest'),
+                at: t,
+                title: '휴식 끝',
+                body: `${label(n)}를 시작하세요.`,
+            })
+            workFrom(n, t)
+        }
+        const workFrom = (c: Cursor, t: number): void => {
+            if (isTimed(c)) afterWork(c, t + workMs(c))
+        }
+
         const s = runner.phase
-        const snap = runner.snapshot(now)
-        if (!snap.item) return []
-        const name = snap.item.exercise.name
-        if (s.kind === 'work' && s.endsAt !== undefined && s.endsAt > now) {
-            return [
-                {
-                    id: 'yo.phase-end',
-                    at: s.endsAt,
-                    title: `${name} ${snap.setNumber}세트 완료`,
-                    body: '휴식을 시작하세요.',
-                },
-            ]
+        if (s.kind === 'prepare') {
+            out.push({
+                id: id(s.cursor, 'prepare'),
+                at: s.endsAt,
+                title: `${name(s.cursor)} 시작`,
+                body: `${s.cursor.set + 1}세트`,
+            })
+            workFrom(s.cursor, s.endsAt)
+        } else if (s.kind === 'work' && s.endsAt !== undefined) {
+            afterWork(s.cursor, s.endsAt)
+        } else if (s.kind === 'rest') {
+            restEnd(s.next, s.endsAt)
         }
-        if (s.kind === 'rest' && s.endsAt > now) {
-            return [
-                {
-                    id: 'yo.phase-end',
-                    at: s.endsAt,
-                    title: '휴식 끝',
-                    body: `${name} ${snap.setNumber}세트를 시작하세요.`,
-                },
-            ]
-        }
-        if (s.kind === 'prepare' && s.endsAt > now) {
-            return [
-                {
-                    id: 'yo.phase-end',
-                    at: s.endsAt,
-                    title: `${name} 시작`,
-                    body: `${snap.setNumber}세트`,
-                },
-            ]
-        }
-        return []
+        return out.filter((n) => n.at > now)
     }
 }

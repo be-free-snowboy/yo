@@ -328,3 +328,86 @@ describe('WorkoutRunner. camera and manual sets', () => {
         void motion
     })
 })
+
+describe('WorkoutRunner — commands after a suspension (trial #2, M1)', () => {
+    const suspended = () => {
+        const runner = new WorkoutRunner(program(timeItem('plank', 30, 3, 20)))
+        runner.start(0)
+        return runner
+    }
+    const logged = (runner: WorkoutRunner) =>
+        runner.completedSets.map((s) => s.endedAt)
+
+    it('end() first logs every set that elapsed', () => {
+        const runner = suspended()
+        const events = runner.end(600_000).unwrap()
+        expect(logged(runner)).toEqual([33_000, 83_000, 133_000])
+        expect(events.at(-1)).toMatchObject({
+            type: 'finished',
+            reason: 'completed',
+            at: 133_000,
+        })
+        expect(runner.end(600_001).ok).toBe(false)
+    })
+
+    it('pause() and skip() never replay or restart elapsed sets', () => {
+        const paused = suspended()
+        const events = paused.pause(600_000).unwrap()
+        expect(events.filter((e) => e.type === 'setCompleted')).toHaveLength(3)
+        expect(paused.phase.kind).toBe('finished')
+        expect(paused.resume(700_000).ok).toBe(false)
+
+        const skipped = suspended()
+        skipped.advance(40_000) // in the first rest
+        const evts = skipped.skip(70_000).unwrap()
+        // The rest ended at 53 s; set 2 ran 53–83 s; at 70 s set 2 is in progress, so skip ends it early.
+        expect(
+            evts
+                .filter((e) => e.type === 'setCompleted')
+                .map(
+                    (e) =>
+                        (e as Extract<RunnerEvent, { type: 'setCompleted' }>)
+                            .set
+                )
+        ).toMatchObject([{ startedAt: 53_000, endedAt: 70_000, achieved: 17 }])
+    })
+
+    it('a refused command keeps caught-up events for the next call', () => {
+        const runner = new WorkoutRunner(
+            program(timeItem('plank', 30, 2, 20), repsItem('squat', 10, 1))
+        )
+        runner.start(0)
+        // Camera set began at 83 s after the timed sets; completeSet on it is fine, a timer-only skip is not.
+        const refused = runner.completeSet(
+            { achieved: 30, countedBy: 'manual' },
+            50_000
+        )
+        expect(refused.ok).toBe(false)
+        const next = runner.advance(50_000)
+        expect(next.filter((e) => e.type === 'setCompleted')).toHaveLength(1)
+        const done = runner
+            .completeSet({ achieved: 10, countedBy: 'camera' }, 120_000)
+            .unwrap()
+        expect(done.filter((e) => e.type === 'setCompleted')).toHaveLength(2)
+        expect(done.at(-1)).toMatchObject({
+            type: 'finished',
+            completedSets: 3,
+        })
+    })
+
+    it('marks sets done at a lighter dose than the goal (M4)', () => {
+        const base = repsItem('squat', 10, 1)
+        const runner = new WorkoutRunner(
+            program({
+                ...base,
+                dose: { ...base.dose, target: { type: 'reps', reps: 8 } },
+            })
+        )
+        runner.start(0)
+        runner.completeSet({ achieved: 8, countedBy: 'camera' }, 10_000)
+        expect(runner.completedSets[0]).toMatchObject({
+            target: 8,
+            adjusted: true,
+        })
+    })
+})

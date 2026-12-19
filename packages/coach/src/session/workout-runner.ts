@@ -66,6 +66,8 @@ export interface CompletedSet {
     readonly avgHz?: number
     readonly startedAt: number
     readonly endedAt: number
+    /** Done at a lighter amount than the goal (readiness or minimum session; M4). */
+    readonly adjusted: boolean
 }
 
 export type RunnerEvent =
@@ -135,6 +137,8 @@ export interface RunnerSnapshot {
 export class WorkoutRunner {
     private state: RunnerPhase = { kind: 'idle' }
     private readonly completed: CompletedSet[] = []
+    /** Transitions applied by a catch-up but not yet returned to the caller. */
+    private pending: RunnerEvent[] = []
     private readonly options: RunnerOptions
 
     constructor(
@@ -159,6 +163,35 @@ export class WorkoutRunner {
 
     /** Applies every time-based transition up to `now`. */
     advance(now: number): RunnerEvent[] {
+        return [...this.drain(), ...this.catchUp(now)]
+    }
+
+    /**
+     * Every command first applies what elapsed while the app was suspended (invariant
+     * 6), so "끝내기" or a pause after unlocking never loses or replays sets (trial #2,
+     * M1). Caught-up events are returned with the command's own events; if the command
+     * is refused they stay pending and come with the next call.
+     */
+    private command(
+        now: number,
+        action: () => Result<RunnerEvent[], RunnerError>
+    ): Result<RunnerEvent[], RunnerError> {
+        this.pending.push(...this.catchUp(now))
+        if (this.state.kind === 'finished' && this.pending.length > 0)
+            return Result.ok(this.drain())
+        const result = action()
+        return result.ok
+            ? Result.ok([...this.drain(), ...result.value])
+            : result
+    }
+
+    private drain(): RunnerEvent[] {
+        const out = this.pending
+        this.pending = []
+        return out
+    }
+
+    private catchUp(now: number): RunnerEvent[] {
         const events: RunnerEvent[] = []
         for (let guard = 0; guard < 10_000; guard++) {
             const s = this.state
@@ -196,59 +229,72 @@ export class WorkoutRunner {
         outcome: SetOutcome,
         now: number
     ): Result<RunnerEvent[], RunnerError> {
-        const s = this.state
-        if (s.kind !== 'work') return this.invalid('completeSet')
-        const item = this.itemAt(s.cursor)
-        if (item.mode === 'timer')
-            return this.invalid('completeSet on a timer set')
-        if (!Number.isInteger(outcome.achieved) || outcome.achieved < 0) {
-            return Result.err(
-                new RunnerError(
-                    'runner.achieved',
-                    'achieved must be a non-negative integer'
+        return this.command(now, () => {
+            const s = this.state
+            if (s.kind !== 'work') return this.invalid('completeSet')
+            const item = this.itemAt(s.cursor)
+            if (item.mode === 'timer')
+                return this.invalid('completeSet on a timer set')
+            if (!Number.isInteger(outcome.achieved) || outcome.achieved < 0) {
+                return Result.err(
+                    new RunnerError(
+                        'runner.achieved',
+                        'achieved must be a non-negative integer'
+                    )
                 )
+            }
+            const startedAt = Math.max(
+                s.startedAt,
+                Math.min(outcome.startedAt ?? s.startedAt, now)
             )
-        }
-        const startedAt = Math.max(
-            s.startedAt,
-            Math.min(outcome.startedAt ?? s.startedAt, now)
-        )
-        return Result.ok(
-            this.finishSet(s.cursor, item, outcome, startedAt, now)
-        )
+            return Result.ok(
+                this.finishSet(s.cursor, item, outcome, startedAt, now)
+            )
+        })
     }
 
     /** Skips the countdown, the rest, or ends a timed set early (achieved = elapsed). */
     skip(now: number): Result<RunnerEvent[], RunnerError> {
-        const s = this.state
-        if (s.kind === 'prepare')
-            return Result.ok(this.enterWork(s.cursor, now))
-        if (s.kind === 'rest') return Result.ok(this.begin(s.next, now, false))
-        if (s.kind === 'work' && s.endsAt !== undefined) {
-            const item = this.itemAt(s.cursor)
-            const elapsed = Math.max(0, Math.floor((now - s.startedAt) / 1000))
-            return Result.ok(
-                this.finishSet(
-                    s.cursor,
-                    item,
-                    {
-                        achieved: Math.min(elapsed, ProgramItems.amount(item)),
-                        countedBy: 'timer',
-                    },
-                    s.startedAt,
-                    now
+        return this.command(now, () => {
+            const s = this.state
+            if (s.kind === 'prepare')
+                return Result.ok(this.enterWork(s.cursor, now))
+            if (s.kind === 'rest')
+                return Result.ok(this.begin(s.next, now, false))
+            if (s.kind === 'work' && s.endsAt !== undefined) {
+                const item = this.itemAt(s.cursor)
+                const elapsed = Math.max(
+                    0,
+                    Math.floor((now - s.startedAt) / 1000)
                 )
-            )
-        }
-        return this.invalid('skip')
+                return Result.ok(
+                    this.finishSet(
+                        s.cursor,
+                        item,
+                        {
+                            achieved: Math.min(
+                                elapsed,
+                                ProgramItems.amount(item)
+                            ),
+                            countedBy: 'timer',
+                        },
+                        s.startedAt,
+                        now
+                    )
+                )
+            }
+            return this.invalid('skip')
+        })
     }
 
     pause(now: number): Result<RunnerEvent[], RunnerError> {
-        const s = this.state
-        if (s.kind !== 'prepare' && s.kind !== 'work' && s.kind !== 'rest')
-            return this.invalid('pause')
-        this.state = { kind: 'paused', at: now, previous: s }
-        return Result.ok([{ type: 'paused', at: now }])
+        return this.command(now, () => {
+            const s = this.state
+            if (s.kind !== 'prepare' && s.kind !== 'work' && s.kind !== 'rest')
+                return this.invalid('pause')
+            this.state = { kind: 'paused', at: now, previous: s }
+            return Result.ok([{ type: 'paused', at: now }])
+        })
     }
 
     /** Resumes with every deadline shifted by the paused duration. */
@@ -279,9 +325,11 @@ export class WorkoutRunner {
 
     /** Ends the workout early; completed sets stay recorded. */
     end(now: number): Result<RunnerEvent[], RunnerError> {
-        if (this.state.kind === 'finished' || this.state.kind === 'idle')
-            return this.invalid('end')
-        return Result.ok(this.finish(now, 'ended'))
+        return this.command(now, () => {
+            if (this.state.kind === 'finished' || this.state.kind === 'idle')
+                return this.invalid('end')
+            return Result.ok(this.finish(now, 'ended'))
+        })
     }
 
     snapshot(now: number): RunnerSnapshot {
@@ -374,6 +422,7 @@ export class WorkoutRunner {
             ...(outcome.avgHz !== undefined ? { avgHz: outcome.avgHz } : {}),
             startedAt,
             endedAt,
+            adjusted: ProgramItems.amount(item) < item.setPiece.amount,
         }
         this.completed.push(set)
         const events: RunnerEvent[] = [
