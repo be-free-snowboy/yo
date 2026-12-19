@@ -90,7 +90,10 @@ export class SessionProgramComposer {
             ? PainPauses.on(
                   plan,
                   date,
-                  await this.repos.sessions.between(plan.weekStart, date)
+                  await this.repos.sessions.between(
+                      PainPauses.windowStart(plan),
+                      date
+                  )
               )
             : new Set()
         const painPaused: ExerciseId[] = []

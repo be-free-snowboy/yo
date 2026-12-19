@@ -735,9 +735,12 @@ export class WeeklyReviewComposer {
             const rpes = withExercise.flatMap((s) =>
                 s.rpe === undefined ? [] : [s.rpe as number]
             )
-            const light = PainLights.worst(
-                withExercise.map((s) => s.lightFor(exercise.id))
-            )
+            const light =
+                withExercise.length > 0
+                    ? PainLights.worst(
+                          withExercise.map((s) => s.lightFor(exercise.id))
+                      )
+                    : this.lateRed(plan, sessions, exercise.id)
             weeks.push({
                 weekStart: plan.weekStart,
                 exercise,
@@ -752,6 +755,33 @@ export class WeeklyReviewComposer {
             })
         }
         return weeks
+    }
+
+    /**
+     * A red light that arrived after this week was planned: the exercise's latest
+     * session in the week before was red for it (the next-morning answer to a workout
+     * on the week's last day, or a workout after the review was decided). Had the
+     * review known it, the exercise would not be planned (red always wins), so it was
+     * held back this week (`PainPauses`) and must leave next week like any red one.
+     */
+    private lateRed(
+        plan: WeekPlan,
+        sessions: readonly Session[],
+        exerciseId: ExerciseId
+    ): 'red' | undefined {
+        const before = plan.weekStart.addDays(-7)
+        const last = sessions
+            .filter(
+                (s) =>
+                    s.date.isBefore(plan.weekStart) &&
+                    !s.date.isBefore(before) &&
+                    s.setLogs.some((l) => l.exerciseId === exerciseId)
+            )
+            .toSorted(
+                (a, b) => a.date.compare(b.date) || a.startedAt - b.startedAt
+            )
+            .at(-1)
+        return last?.lightFor(exerciseId) === 'red' ? 'red' : undefined
     }
 
     private weeklyVolumes(

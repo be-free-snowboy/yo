@@ -198,7 +198,8 @@ export class GetMonthCalendar implements UseCase<
         const profile = await repos.profile.get()
         if (!profile) return Result.err(AppErrors.notOnboarded())
         const day = input.anyDay ?? clock.today()
-        const first = day.startOfMonth().addDays(-7)
+        // A grid week can start 6 days before the month; its pauses read the week before.
+        const first = day.startOfMonth().addDays(-14)
         const last = day.startOfMonth().addDays(day.daysInMonth() + 7)
         const plans = await repos.plans.between(first, last)
         const sessions = await repos.sessions.between(first, last)

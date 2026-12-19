@@ -122,8 +122,9 @@ export class GetTodayOverview implements UseCase<TodayInput, TodayOverview> {
         const plan = program.plan
         const weekStart =
             plan?.weekStart ?? today.startOfWeek(profile.weekStartsOn)
+        // The week before too: the morning questions and late red lights (PainPauses).
         const sessions = await repos.sessions.between(
-            weekStart.addDays(-2),
+            weekStart.addDays(-7),
             weekStart.addDays(6)
         )
         const goals = new Map(

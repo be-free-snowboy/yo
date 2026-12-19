@@ -400,7 +400,12 @@ items: exercise, set piece, mode `camera | timer`). Phases:
   exercises (`Session.lightFor`), and an unanswered question applies it to the whole
   session. A red exercise is not offered again for the rest of that plan week (the
   application lists it as `painPaused` on the 오늘 screen) — red means stop, not "skip
-  progression and carry on Wednesday" (trial #4, F1). An exercise removed for pain comes back at the recovery level after a
+  progression and carry on Wednesday" (trial #4, F1). A red that arrives after the next week
+  was planned (the next-morning answer to a workout on the week's last day, whose review
+  is due that evening, or a workout after the review was decided) holds the exercise
+  back in the new week too, and that week's review takes it out like any red one
+  (`PainPauses` reads the week before; `ExerciseWeek.light` carries such a late red;
+  final trial, F1). An exercise removed for pain comes back at the recovery level after a
   pain-free week, on the current schedule (its former days that are still training days,
   then the others, as often as before; never a day the schedule dropped); if every exercise stopped, the review returns `restart` and the
   application builds a gentle week without them (never an empty week).
