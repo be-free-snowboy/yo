@@ -116,6 +116,7 @@ function dayDate(start: LocalDate, day: Weekday): LocalDate {
 }
 
 const COMEBACK_REASON = '다시 시작해요. 이번 주는 남은 날부터 해요.'
+const LATE_REASON = '리뷰가 늦어져서 이번 주는 남은 날부터 해요.'
 
 /**
  * "주간 리뷰" (spec flow 4): on the week's last day, the rule engine reviews the week
@@ -153,6 +154,11 @@ export class PrepareWeeklyReview implements UseCase<
      * planned, but next week has already gone by. The proposal moves to the current week
      * and keeps only the days from today on (or starts next week when none is left),
      * so nobody is asked to review a string of empty weeks one by one.
+     *
+     * A review done late within the proposed week itself (Sunday's review on Thursday)
+     * is the same case in small (trial #4, D1): the days already gone had no plan to
+     * train, so they are dropped and the week counts from today as a partial week —
+     * never as days the user missed, which would hold every goal and ask for fewer days.
      */
     private comeback(
         proposal: ReviewProposal,
@@ -160,7 +166,9 @@ export class PrepareWeeklyReview implements UseCase<
     ): Result<ReviewProposal, DomainError> {
         const today = this.deps.clock.today()
         const thisWeek = today.startOfWeek(profile.weekStartsOn)
-        if (!proposal.weekStart.isBefore(thisWeek)) return Result.ok(proposal)
+        // Not started yet (the usual review on the last day), or started today.
+        if (!proposal.weekStart.isBefore(today)) return Result.ok(proposal)
+        const late = !proposal.weekStart.isBefore(thisWeek)
         const pieces: SetPieceId[] = []
         for (const day of proposal.plan.plannedDays())
             for (const id of proposal.plan.setPiecesOn(day))
@@ -178,7 +186,7 @@ export class PrepareWeeklyReview implements UseCase<
             weekStart,
             days,
             status: 'proposed',
-            rationale: COMEBACK_REASON,
+            rationale: late ? LATE_REASON : COMEBACK_REASON,
         })
         if (!plan.ok) return Result.err(plan.error)
         return Result.ok({
