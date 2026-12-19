@@ -79,7 +79,7 @@ Cross-cutting invariants (non-negotiable, enforced by types and tests):
 | `@yo/motion`      | `packages/motion`      | Pose landmark model, normalization, signals, One Euro filter, hysteresis rep counter, rep gates, inference-rate gate, set activity detection, motion enrollment and trial. Test fixtures (`@yo/motion/testing`) generate synthetic BlazePose streams.                                                                               | domain                    |
 | `@yo/coach`       | `packages/coach`       | Workout runner (wall-clock state machine), voice cue planning and the Korean cue catalogue, lock-screen projection, readiness, pain traffic light, minimum session, first-week planner, action-plan schedule, weekly progression rules, trend (Theil–Sen) and plateau, rings, calendar, records, muscle balance, feedback composer. | domain                    |
 | `@yo/ai`          | `packages/ai`          | Planning context (aggregates only), prompt and JSON schema, response validation and sanitization against the rule engine, provider clients (Anthropic via its SDK; OpenAI, Gemini, OpenRouter over an `HttpClient` port), OpenRouter OAuth PKCE.                                                                                    | domain, coach             |
-| `@yo/application` | `packages/application` | Use cases and the ports they need (repositories, clock, id generation, audio, notifications, live activity, keep-awake, secret store, backup files, LLM factory, logger). The only place where domain services are orchestrated with side effects.                                                                                  | domain, motion, coach, ai |
+| `@yo/application` | `packages/application` | Use cases and the ports they need (repositories, unit of work, clock, local-time resolver, id generation, audio, notifications, live activity, keep-awake, secret store, backup store and files, LLM factory, pose source). The only place where domain services are orchestrated with side effects (§11).                          | domain, motion, coach, ai |
 | `@yo/persistence` | `packages/persistence` | `SqlDatabase` port, migration runner, schema, repository implementations of the application ports, backup export/import with versioned migration. Runs on `node:sqlite` in tests and `expo-sqlite` on device.                                                                                                                       | domain, application       |
 | `@yo/ui`          | `packages/ui`          | React Native design system modeled on Apple Fitness: tokens (colour, type, spacing, motion), activity rings, circular timer, big numerals, cards, buttons, segmented controls, steppers, list rows, haptics-aware pressables. No business logic.                                                                                    | react-native peers only   |
 | `@yo/mobile`      | `app/mobile`           | Expo SDK 58 app: Expo Router screens, composition root (DI), platform adapters, the `yo-pose` native module (VisionCamera v5 frame-processor plugin around MediaPipe Pose Landmarker Lite).                                                                                                                                         | everything above          |
@@ -306,8 +306,8 @@ items: exercise, set piece, mode `camera | timer`). Phases:
   first plan starts on the onboarding day (or next week if no available day is left),
   so the first review never counts days before the user arrived.
 - **Action plans (P1).** `ActionPlanSchedule` yields upcoming local reminder instants
-  for "weekday + time + place"; the adapter converts local times with the user's time
-  zone (DST-safe).
+  for "weekday + time + place"; the application converts them through the
+  `LocalTimeResolver` port with the profile's time zone (DST-safe in the adapter).
 
 ## 6. Progression (`@yo/coach/progression`)
 
@@ -446,7 +446,64 @@ All of time, randomness, sleeping, hashing, HTTP and secrets enter through ports
   CPU default, `LIVE_STREAM`), returning 33 landmarks + visibility + inference time.
   Inference is paused during rest phases (thermal budget).
 
-## 11. Quality strategy
+## 11. Application layer (`@yo/application`)
+
+One use case per user intent; screens call nothing else. Every use case is a class with
+constructor-injected ports (narrow `Pick<Repositories, …>` views, ISP) and an
+`execute(input)` that returns `Result<T, DomainError>` — expected failures are values with
+stable codes (`app.not_onboarded`, `workout.nothing_today`, `review.stale`, …).
+`createYoApplication(adapters)` builds them all once for the composition root.
+
+- **Ports.** Repositories and `UnitOfWork` (persistence implements them), `Clock` and
+  `IdGenerator` (re-exported from the domain), `LocalTimeResolver` (local date + time +
+  IANA zone → instant, DST in the adapter), `AudioCuePlayer`, `NotificationScheduler`
+  (cancel by id prefix), `LiveActivity`, `KeepAwake`, `PoseSource` (skeleton frames only),
+  `SecretStore` (from `@yo/ai`), `BackupStore` (wraps the persistence exporter/importer)
+  and `BackupFiles` (write / share / pick), `LlmClientFactory`.
+- **Transactions.** Multi-row writes run in `transact(uow, work)`: an `Err` returned by
+  the work rolls back every write and comes back as a value. Inside a unit of work only
+  the repositories passed to it are used (the root ones would wait for the transaction on
+  the serialized SQLite connection; the in-memory test double throws instead).
+- **Today's program.** `SessionProgramComposer` resolves each planned goal to the version
+  _in effect today_ (an edit or a removed template applies at once), picks the counting
+  mode (camera only with a calibrated template; an uncalibrated starter is counted by hand
+  and reported as `trialRequired`), then applies readiness (P2) and the minimum session
+  (P1) to today's dose only.
+- **Workout.** `WorkoutSessionService` wraps `WorkoutRunner`: after every set (and every
+  pause, resume, skip and end) the session and a _command journal_ (the program as
+  started + every command with its instant) are written in one transaction. Because the
+  runner is deterministic, `resumeUnfinished` after an app restart replays the journal and
+  catches up to the wall clock, logging timed sets that elapsed while the app was dead
+  (invariant 6). After every change it re-plans voice cues, phase-end notifications
+  (cancel by `PHASE_END_ID_PREFIX`) and the Live Activity; the camera runs only during
+  camera work (one `CameraSetTracker` per set, one shared `InferenceRateMonitor`), and
+  the screen is kept awake for camera workouts. Reps counted live in a camera set that
+  was interrupted by process death are not journaled; the set restarts.
+- **Pain.** The summary and the next-morning answer classify with `PainTrafficLight`
+  (baseline = median readiness pain of the last 28 days); when not green the use case
+  asks which exercises hurt (`Session.withPainfulExercises`).
+- **Weekly review.** `PrepareWeeklyReview` finds the due week (last day reached, next week
+  not active), composes it, optionally lets the connected AI re-place it
+  (`AiPlanningService`, falling back to the rules), and for `restart` builds a gentle
+  week with `FirstWeekPlanner` over the library minus the painful exercises — exercises
+  the user already has get a new goal version, never a second first one. Nothing is
+  stored before `AcceptWeeklyReview` (new goals, restart exercises and templates, plan
+  activated, reviewed plan archived — one transaction) or `KeepCurrentGoals` (same
+  layout and goals; a pain-removed exercise stays out). Editing during the review is
+  `EditGoal` with `effectiveFrom` = next week's start, then preparing again (the rule
+  engine keeps a user's own edit except against pain). A backup is offered after
+  acceptance.
+- **Enrollment.** `FrameRecorder` collects frames from `PoseSource`;
+  `AnalyzeReferenceClip` → `RunMotionTrial` (draft + `TrialAdvisor`, or a starter
+  calibrated by `StarterCalibrator` — never accepted uncalibrated) →
+  `SaveMotionTemplate` (next template version, optional switch to a reps goal).
+- **Integration tests** of the use cases over real SQLite live in
+  `packages/persistence/src/__integration__/application`: persistence already depends on
+  application, so a test-only dependency the other way would make the workspace graph
+  cyclic (turbo refuses it). They use `@yo/application/testing` (recording fakes for
+  every device port, in-memory repositories, scenario seeders and synthetic pose frames).
+
+## 12. Quality strategy
 
 | Level          | Where                                                     | What it proves                                                                                                                                                                                  |
 | -------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -459,7 +516,7 @@ All of time, randomness, sleeping, hashing, HTTP and secrets enter through ports
 Coverage thresholds are enforced per package; architecture rules are enforced by
 `scripts/check-architecture.mjs`.
 
-## 12. Decision records
+## 13. Decision records
 
 See [`docs/adr`](../adr). Changes to this document that alter a decision require a new
 ADR.
