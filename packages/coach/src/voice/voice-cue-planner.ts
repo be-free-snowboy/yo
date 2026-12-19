@@ -167,13 +167,13 @@ export class VoiceCuePlanner {
                       ]
                     : []
                 if (phase.endsAt === undefined) return start
-                const seconds = (phase.endsAt - phase.startedAt) / 1000
+                // A pause moves the end, not the logged start: time runs from here.
+                const begin = phase.startedAt + (phase.pausedMs ?? 0)
+                const seconds = (phase.endsAt - begin) / 1000
                 const extra: ScheduledCue[] = []
                 if (seconds >= this.options.halfMinSeconds) {
                     extra.push({
-                        at:
-                            phase.startedAt +
-                            (phase.endsAt - phase.startedAt) / 2,
+                        at: begin + (phase.endsAt - begin) / 2,
                         cue: this.catalog.half(),
                     })
                 }

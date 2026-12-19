@@ -411,3 +411,48 @@ describe('WorkoutRunner — commands after a suspension (trial #2, M1)', () => {
         })
     })
 })
+
+describe('trial #3, N7 — a pause never rewrites when a set began', () => {
+    it('logs the real start; elapsed work, progress and cues exclude the pause', () => {
+        const runner = new WorkoutRunner(program(timeItem('plank', 40, 1, 30)))
+        runner.start(0)
+        runner.advance(3000) // work starts at 3 s, ends at 43 s
+        runner.pause(13_000) // 10 s of work done
+        runner.resume(60_000) // 47 s paused
+        expect(runner.phase).toMatchObject({
+            kind: 'work',
+            startedAt: 3000,
+            endsAt: 90_000,
+            pausedMs: 47_000,
+        })
+        // 20 s of work done, 20 s left: half way.
+        expect(runner.snapshot(70_000)).toMatchObject({
+            remainingMs: 20_000,
+            progress: 0.5,
+        })
+        const done = runner.advance(90_000)
+        const set = done.find(
+            (e): e is Extract<RunnerEvent, { type: 'setCompleted' }> =>
+                e.type === 'setCompleted'
+        )?.set
+        expect(set).toMatchObject({
+            startedAt: 3000,
+            endedAt: 90_000,
+            achieved: 40,
+        })
+    })
+
+    it('skipping after a pause credits only the seconds worked', () => {
+        const runner = new WorkoutRunner(program(timeItem('plank', 40, 1, 30)))
+        runner.start(0)
+        runner.advance(3000)
+        runner.pause(13_000)
+        runner.resume(60_000)
+        const skipped = runner.skip(65_000).unwrap()
+        const set = (
+            skipped[0] as Extract<RunnerEvent, { type: 'setCompleted' }>
+        ).set
+        expect(set.achieved).toBe(15)
+        expect(set.startedAt).toBe(3000)
+    })
+})

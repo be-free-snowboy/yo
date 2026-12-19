@@ -28,8 +28,11 @@ export type ActivePhase =
     | {
           readonly kind: 'work'
           readonly cursor: Cursor
+          /** When the set really began; never moved by a pause (it is logged). */
           readonly startedAt: number
           readonly endsAt?: number
+          /** Time spent paused inside this set, so elapsed work excludes it. */
+          readonly pausedMs?: number
       }
     | {
           readonly kind: 'rest'
@@ -265,7 +268,7 @@ export class WorkoutRunner {
                 const item = this.itemAt(s.cursor)
                 const elapsed = Math.max(
                     0,
-                    Math.floor((now - s.startedAt) / 1000)
+                    Math.floor((now - s.startedAt - (s.pausedMs ?? 0)) / 1000)
                 )
                 return Result.ok(
                     this.finishSet(
@@ -307,7 +310,7 @@ export class WorkoutRunner {
             p.kind === 'work'
                 ? {
                       ...p,
-                      startedAt: p.startedAt + shift,
+                      pausedMs: (p.pausedMs ?? 0) + shift,
                       ...(p.endsAt !== undefined
                           ? { endsAt: p.endsAt + shift }
                           : {}),
@@ -347,7 +350,9 @@ export class WorkoutRunner {
         const timed = s.kind === 'work' ? s.endsAt : s.endsAt
         const remaining =
             timed === undefined ? undefined : Math.max(0, timed - at)
-        const duration = timed === undefined ? undefined : timed - s.startedAt
+        const paused = s.kind === 'work' ? (s.pausedMs ?? 0) : 0
+        const duration =
+            timed === undefined ? undefined : timed - s.startedAt - paused
         return {
             ...base,
             phase: this.state.kind,
