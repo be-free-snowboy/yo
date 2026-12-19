@@ -17,6 +17,8 @@
         "ios",
         "android/build.gradle",
         "android/CMakeLists.txt",
+        "android/gradle.properties",
+        "android/fix-prefab.gradle",
         "android/src",
         "nitrogen",
         "nitro.json",
