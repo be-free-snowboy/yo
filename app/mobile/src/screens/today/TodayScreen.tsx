@@ -119,6 +119,19 @@ function TodayContent({
                 />
             ) : null}
         </>
+    ) : model.makeUp ? (
+        <Button
+            title={model.makeUp.label}
+            size="large"
+            fullWidth
+            haptic="medium"
+            accessibilityHint={ko.today.makeUpHint}
+            onPress={() => {
+                if (model.makeUp)
+                    router.push(Routes.readinessFor(model.makeUp.day))
+            }}
+            testID="today.makeUp"
+        />
     ) : undefined
 
     return (

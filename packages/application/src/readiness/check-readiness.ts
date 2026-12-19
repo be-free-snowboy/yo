@@ -5,6 +5,7 @@ import {
     type Clock,
     type ExerciseId,
     type ReadinessCheck,
+    type Weekday,
 } from '@yo/domain'
 import type { Repositories } from '../ports/repositories'
 import { SessionProgramComposer } from '../shared/session-program'
@@ -17,6 +18,8 @@ export interface ReadinessAnswers {
     /** 0–10. */
     readonly pain: number
     readonly cameraAvailable: boolean
+    /** Another weekday of this week's plan, made up today (`TodayOverview.makeUp`). */
+    readonly planDay?: Weekday
 }
 
 export interface ReadinessResult {
@@ -63,6 +66,7 @@ export class CheckReadiness implements UseCase<
         const request = {
             cameraAvailable: answers.cameraAvailable,
             readiness: check.value,
+            ...(answers.planDay ? { planDay: answers.planDay } : {}),
         }
         const adjusted = await this.composer.compose(today, request)
         const assessment = adjusted.assessment as ReadinessAssessment

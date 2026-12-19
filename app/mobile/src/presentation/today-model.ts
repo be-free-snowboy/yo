@@ -29,6 +29,8 @@ export interface TodayModel {
      * rest day, the week starts with the review (final trial, F3).
      */
     readonly waitingForReview: boolean
+    /** Nothing planned today; a missed planned day this week can be made up (F4). */
+    readonly makeUp?: { readonly day: string; readonly label: string }
     readonly morningPainSessionId?: string
     /** Today's finished workout whose summary is still unanswered (trial #5, P12). */
     readonly summary?: { readonly sessionId: string; readonly detail: string }
@@ -90,6 +92,17 @@ export function toTodayModel(overview: TodayOverview): TodayModel {
             : {}),
         trainedToday: overview.trainedToday,
         reviewDue: overview.reviewDue,
+        ...(overview.makeUp && overview.items.length === 0
+            ? {
+                  makeUp: {
+                      day: overview.makeUp.day,
+                      label: ko.today.makeUp(
+                          ko.weekdaysLong[overview.makeUp.day],
+                          minutesOf(overview.makeUp.estimatedSeconds)
+                      ),
+                  },
+              }
+            : {}),
         waitingForReview: overview.reviewDue && overview.planId === undefined,
         ...(morning !== undefined ? { morningPainSessionId: morning } : {}),
         ...(overview.summaryDue

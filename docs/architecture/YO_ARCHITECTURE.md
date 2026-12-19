@@ -713,7 +713,10 @@ stable codes (`app.not_onboarded`, `workout.nothing_today`, `review.stale`, …)
   _in effect today_ (an edit or a removed template applies at once), picks the counting
   mode (camera only with a calibrated template; an uncalibrated starter is counted by hand
   and reported as `trialRequired`), then applies readiness (P2) and the minimum session
-  (P1) to today's dose only.
+  (P1) to today's dose only. On a day without a plan, when a planned day earlier in the
+  week was missed (and no extra day made up for it yet), 오늘 offers that day's workout
+  (`TodayOverview.makeUp`, started with `planDay` through the readiness check); the rings
+  and the review count it as making up the missed day (final trial, F4).
 - **Workout.** `WorkoutSessionService` wraps `WorkoutRunner`: after every set (and every
   pause, resume, skip and end) the session and a _command journal_ (the program as
   started + every command with its instant) are written in one transaction. Because the

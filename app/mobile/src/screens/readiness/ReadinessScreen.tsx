@@ -7,7 +7,8 @@ import {
     YoText,
     useTheme,
 } from '@yo/ui'
-import { useRouter } from 'expo-router'
+import { useLocalSearchParams, useRouter } from 'expo-router'
+import { Weekdays } from '@yo/domain'
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { ErrorNotice } from '../../components/ErrorNotice'
@@ -40,6 +41,12 @@ export function ReadinessScreen() {
     })
     const [model, setModel] = useState<ReadinessModel | undefined>(undefined)
     const answered = draft.sleep !== null && draft.fatigue !== null
+    // A missed planned day made up today (오늘's "놓친 … 운동 하기", final trial F4).
+    const params = useLocalSearchParams<{ planDay?: string }>()
+    const parsedDay = params.planDay
+        ? Weekdays.parse(params.planDay)
+        : undefined
+    const planDay = parsedDay?.ok ? { planDay: parsedDay.value } : {}
     const answers = () => ({
         sleep: draft.sleep ?? 1,
         fatigue: draft.fatigue ?? 1,
@@ -52,6 +59,7 @@ export function ReadinessScreen() {
                 () =>
                     app.checkReadiness.execute({
                         ...answers(),
+                        ...planDay,
                         cameraAvailable: device.cameraAvailable,
                     }),
                 { successHaptic: false }
@@ -65,6 +73,7 @@ export function ReadinessScreen() {
                 app.workout.start({
                     cameraAvailable: device.cameraAvailable,
                     readiness: answers(),
+                    ...planDay,
                     ...(minimal ? { minimal: true } : {}),
                 })
             )
