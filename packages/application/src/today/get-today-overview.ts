@@ -15,6 +15,7 @@ import {
 } from '@yo/domain'
 import type { Repositories } from '../ports/repositories'
 import { AppErrors } from '../shared/errors'
+import { RetiredExercises } from '../shared/retired-exercises'
 import { SessionProgramComposer } from '../shared/session-program'
 import type { Outcome, UseCase } from '../shared/use-case'
 import { WeeklyReviewSchedule } from '../review/weekly-review-schedule'
@@ -85,6 +86,7 @@ export class GetTodayOverview implements UseCase<TodayInput, TodayOverview> {
                 | 'templates'
                 | 'sessions'
                 | 'profile'
+                | 'settings'
             >
             readonly clock: Clock
         }
@@ -121,7 +123,11 @@ export class GetTodayOverview implements UseCase<TodayInput, TodayOverview> {
                 )
             ).flatMap((p) => (p ? [[p.id, p] as const] : []))
         )
-        const rings = new RingCalculator((id) => goals.get(id))
+        const active = new Set((await repos.exercises.list()).map((e) => e.id))
+        const rings = new RingCalculator(
+            (id) => goals.get(id),
+            await RetiredExercises.predicate(repos.settings, active)
+        )
         const todays = sessions.filter((s) => s.date.equals(today))
         const trainedToday = todays.some((s) => s.setLogs.length > 0)
         const unfinished = await repos.sessions.unfinished()

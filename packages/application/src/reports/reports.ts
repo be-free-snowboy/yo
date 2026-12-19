@@ -35,10 +35,11 @@ import type { Repositories } from '../ports/repositories'
 import { AppErrors } from '../shared/errors'
 import type { Outcome, UseCase } from '../shared/use-case'
 import { ReviewContextLoader } from '../review/review-context'
+import { RetiredExercises } from '../shared/retired-exercises'
 
 type Reads = Pick<
     Repositories,
-    'plans' | 'exercises' | 'setPieces' | 'sessions' | 'profile'
+    'plans' | 'exercises' | 'setPieces' | 'sessions' | 'profile' | 'settings'
 >
 
 /** Goal versions by id, from every exercise's history (archived ones included). */
@@ -57,6 +58,25 @@ async function goalIndex(
         for (const v of history.all()) goals.set(v.id, v)
     }
     return { goals, histories }
+}
+
+/**
+ * Active exercises plus archived ones the sessions logged, so an archived exercise's
+ * past sets keep their goals in reports and the calendar.
+ */
+async function exercisesTouching(
+    repos: Reads,
+    sessions: readonly Session[]
+): Promise<Exercise[]> {
+    const map = new Map((await repos.exercises.list()).map((e) => [e.id, e]))
+    for (const id of new Set(
+        sessions.flatMap((s) => s.setLogs.map((l) => l.exerciseId))
+    )) {
+        if (map.has(id)) continue
+        const archived = await repos.exercises.get(id)
+        if (archived) map.set(id, archived)
+    }
+    return [...map.values()]
 }
 
 export interface WeekReport {
@@ -104,9 +124,13 @@ export class GetWeekReport implements UseCase<
             weekStart.addDays(-7 * 52),
             weekEnd
         )
-        const exercises = await this.allExercises(sessions)
+        const exercises = await exercisesTouching(repos, sessions)
         const { goals, histories } = await goalIndex(repos, exercises)
-        const ring = new RingCalculator((id) => goals.get(id))
+        const active = new Set((await repos.exercises.list()).map((e) => e.id))
+        const ring = new RingCalculator(
+            (id) => goals.get(id),
+            await RetiredExercises.predicate(repos.settings, active)
+        )
         const covering = plan?.weekStart.equals(weekStart) ? plan : undefined
         const byId = new Map(exercises.map((e) => [e.id, e]))
         const days = Array.from({ length: 7 }, (_, i) =>
@@ -129,23 +153,6 @@ export class GetWeekReport implements UseCase<
             ),
             ...(feedback ? { feedback } : {}),
         })
-    }
-
-    private async allExercises(
-        sessions: readonly Session[]
-    ): Promise<Exercise[]> {
-        const { repos } = this.deps
-        const map = new Map(
-            (await repos.exercises.list()).map((e) => [e.id, e])
-        )
-        for (const id of new Set(
-            sessions.flatMap((s) => s.setLogs.map((l) => l.exerciseId))
-        )) {
-            if (map.has(id)) continue
-            const archived = await repos.exercises.get(id)
-            if (archived) map.set(id, archived)
-        }
-        return [...map.values()]
     }
 
     private async feedback(
@@ -191,12 +198,16 @@ export class GetMonthCalendar implements UseCase<
         const last = day.startOfMonth().addDays(day.daysInMonth() + 7)
         const plans = await repos.plans.between(first, last)
         const sessions = await repos.sessions.between(first, last)
+        const active = new Set((await repos.exercises.list()).map((e) => e.id))
         const { goals, histories } = await goalIndex(
             repos,
-            await repos.exercises.list()
+            await exercisesTouching(repos, sessions)
         )
         return Result.ok(
-            new MonthCalendarBuilder((id) => goals.get(id)).build(
+            new MonthCalendarBuilder(
+                (id) => goals.get(id),
+                await RetiredExercises.predicate(repos.settings, active)
+            ).build(
                 day,
                 profile.weekStartsOn,
                 plans,

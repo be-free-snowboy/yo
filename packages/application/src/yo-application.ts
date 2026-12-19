@@ -123,7 +123,7 @@ export function createYoApplication(deps: ApplicationDeps) {
         painfulExercises: new MarkPainfulExercises({ uow }),
         exercises: new ListExercises(reads),
         createExercise: new CreateExercise(writes),
-        archiveExercise: new ArchiveExercise({ uow }),
+        archiveExercise: new ArchiveExercise({ uow, clock }),
         recorder: new FrameRecorder(deps.pose),
         analyzeReferenceClip: new AnalyzeReferenceClip({ repos }),
         motionTrial: new RunMotionTrial({ repos }),

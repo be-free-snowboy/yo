@@ -17,6 +17,7 @@ import type {
     WeekPlan,
 } from '@yo/domain'
 import type { Repositories } from '../ports/repositories'
+import { RetiredExercises } from '../shared/retired-exercises'
 
 /** Weeks of history read for trends and plateau detection. */
 const TREND_WEEKS = DEFAULT_PROGRESSION_POLICY.trendWeeks
@@ -33,7 +34,7 @@ export interface ReviewContext {
 
 type Reads = Pick<
     Repositories,
-    'plans' | 'exercises' | 'setPieces' | 'sessions'
+    'plans' | 'exercises' | 'setPieces' | 'sessions' | 'settings'
 >
 
 /**
@@ -79,10 +80,10 @@ export class ReviewContextLoader {
         const goals = new Map<SetPieceId, SetPiece>()
         for (const history of histories.values())
             for (const v of history.all()) goals.set(v.id, v)
-        const rings = new RingCalculator((id) => goals.get(id)).week(
-            plan,
-            sessions
-        )
+        const rings = new RingCalculator(
+            (id) => goals.get(id),
+            await RetiredExercises.predicate(repos.settings, active)
+        ).week(plan, sessions)
         return {
             input: {
                 plan,

@@ -401,6 +401,11 @@ used in the MVP (insufficient single-user data; see spec).
   `min(achieved/target, 1)` over **performed** sets (so it measures quality and does not
   duplicate volume). Consistency (blue) = days trained ÷ planned days. Unplanned extra
   workouts are marked with a star.
+- **Archived exercises (trial #4, G1).** `ArchiveExercise` records the day in the
+  `exercise.archived_on` setting. From that day on, an archived exercise's planned sets
+  count only where the user still logged them, so archiving mid-week never reads as
+  missed sets; weeks before the archive day keep their score. Reports, today and the
+  calendar all build the predicate through `RetiredExercises.predicate`.
 - **Calendar.** Month grid of day rings; week rows with week rings and the number of
   changed goals.
 - **Records.** Most reps in a set, longest hold, largest weekly volume.

@@ -17,4 +17,6 @@ export const SettingKeys = {
     scheduleStartedOn: 'plan.schedule_started_on',
     /** Exercises registered since the last review, waiting to join a plan (JSON ids). */
     pendingExercises: 'plan.pending_exercises',
+    /** The day each exercise was archived (JSON id → YYYY-MM-DD; trial #4, G1). */
+    archivedOn: 'exercise.archived_on',
 } as const

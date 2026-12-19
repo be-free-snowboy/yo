@@ -10,6 +10,7 @@ import {
     RingCalculator,
     type DayRings,
     type GoalLookup,
+    type RetiredLookup,
     type Rings,
 } from './rings'
 
@@ -38,8 +39,9 @@ export interface CalendarMonth {
 export class MonthCalendarBuilder {
     private readonly rings: RingCalculator
 
-    constructor(goal: GoalLookup) {
-        this.rings = new RingCalculator(goal)
+    /** @param retired archived exercises (see `RingCalculator`). */
+    constructor(goal: GoalLookup, retired: RetiredLookup = () => false) {
+        this.rings = new RingCalculator(goal, retired)
     }
 
     build(

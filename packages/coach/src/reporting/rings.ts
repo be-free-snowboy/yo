@@ -1,4 +1,5 @@
 import type {
+    ExerciseId,
     LocalDate,
     Session,
     SetPiece,
@@ -29,12 +30,23 @@ export interface DayRings extends Rings {
 
 export type GoalLookup = (id: SetPieceId) => SetPiece | undefined
 
+/** Whether the user had archived the exercise by that day (trial #4, G1). */
+export type RetiredLookup = (exerciseId: ExerciseId, date: LocalDate) => boolean
+
 /**
  * Ring arithmetic for a day or a week from the plan and the sessions. Only sessions
  * with at least one set count as training; minimal sessions count fully (spec).
  */
 export class RingCalculator {
-    constructor(private readonly goal: GoalLookup) {}
+    /**
+     * @param retired whether the user had archived an exercise by a given day: from
+     *   then on its planned sets count only where the user still did them, so archiving
+     *   mid-week never reads as missed sets (trial #4, G1).
+     */
+    constructor(
+        private readonly goal: GoalLookup,
+        private readonly retired: RetiredLookup = () => false
+    ) {}
 
     day(
         date: LocalDate,
@@ -45,7 +57,9 @@ export class RingCalculator {
             .filter((s) => s.date.equals(date))
             .flatMap((s) => s.setLogs)
         const plannedSets =
-            plan && plan.contains(date) ? this.plannedSetsOn(plan, date) : 0
+            plan && plan.contains(date)
+                ? this.plannedSetsOn(plan, date, sessions)
+                : 0
         const planned = plannedSets > 0
         const trained = logs.length > 0
         return {
@@ -64,11 +78,12 @@ export class RingCalculator {
     week(plan: WeekPlan, sessions: readonly Session[]): Rings {
         const inWeek = sessions.filter((s) => plan.contains(s.date))
         const logs = inWeek.flatMap((s) => s.setLogs)
-        const plannedDates = plan.plannedDates()
-        const plannedSets = plannedDates.reduce(
-            (sum, d) => sum + this.plannedSetsOn(plan, d),
-            0
-        )
+        const perDate = plan
+            .plannedDates()
+            .map((d) => this.plannedSetsOn(plan, d, sessions))
+            .filter((sets) => sets > 0)
+        const plannedDates = perDate
+        const plannedSets = perDate.reduce((sum, sets) => sum + sets, 0)
         const trained = new Set(
             inWeek
                 .filter((s) => s.setLogs.length > 0)
@@ -100,7 +115,9 @@ export class RingCalculator {
         for (const date of dates) {
             const plan = planFor(date)
             const sets =
-                plan && plan.contains(date) ? this.plannedSetsOn(plan, date) : 0
+                plan && plan.contains(date)
+                    ? this.plannedSetsOn(plan, date, sessions)
+                    : 0
             plannedSets += sets
             if (sets > 0) plannedDays++
         }
@@ -118,10 +135,25 @@ export class RingCalculator {
         )
     }
 
-    private plannedSetsOn(plan: WeekPlan, date: LocalDate): number {
-        return plan
-            .setPiecesOnDate(date)
-            .reduce((sum, id) => sum + (this.goal(id)?.sets ?? 0), 0)
+    private plannedSetsOn(
+        plan: WeekPlan,
+        date: LocalDate,
+        sessions: readonly Session[]
+    ): number {
+        return plan.setPiecesOnDate(date).reduce((sum, id) => {
+            const goal = this.goal(id)
+            if (!goal) return sum
+            if (
+                this.retired(goal.exerciseId, date) &&
+                !sessions.some(
+                    (s) =>
+                        s.date.equals(date) &&
+                        s.setLogs.some((l) => l.exerciseId === goal.exerciseId)
+                )
+            )
+                return sum
+            return sum + goal.sets
+        }, 0)
     }
 
     private rings(
