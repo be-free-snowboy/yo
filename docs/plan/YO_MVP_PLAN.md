@@ -40,72 +40,72 @@ Definition of done for the final gate:
 
 ### Phase 0 — Foundations · checkpoint `p0-foundations`
 
-- [ ] Authority docs: Yo Architecture, ADRs, this plan, spec snapshot.
-- [ ] Workspace: packages `domain, motion, coach, ai, application, persistence, ui`,
+- [x] Authority docs: Yo Architecture, ADRs, this plan, spec snapshot.
+- [x] Workspace: packages `domain, motion, coach, ai, application, persistence, ui`,
       `app/mobile`, `e2e`; shared tsconfig/tsdown/vitest; architecture checker; CI.
-- [ ] Shared kernel: `Result`, `DomainError`, branded ids, `LocalDate`, `Weekday`,
+- [x] Shared kernel: `Result`, `DomainError`, branded ids, `LocalDate`, `Weekday`,
       `Rpe`, `PainScore`, `Ratio`.
 
 ### Phase 1 — Domain model · checkpoint `p1-domain`
 
-- [ ] `Exercise` (+ motion-capable type guard), `MotionTemplate`, `SetPiece`
+- [x] `Exercise` (+ motion-capable type guard), `MotionTemplate`, `SetPiece`
       (type-level reps rule, versioned revisions), `GoalHistory`, `WeekPlan`,
       `Session`, `SetLog`, `ReadinessCheck`, `ActionPlan`, `UserProfile`.
-- [ ] Exercise library with muscles, variants, contraindications, starter signals.
+- [x] Exercise library with muscles, variants, contraindications, starter signals.
 
 ### Phase 2 — Motion engine · checkpoint `p2-motion`
 
-- [ ] Landmarks, normalizer, signal strategies, One Euro filter.
-- [ ] Hysteresis counter (rest low/high), rep/visibility gates, `RepCountingSession`
+- [x] Landmarks, normalizer, signal strategies, One Euro filter.
+- [x] Hysteresis counter (rest low/high), rep/visibility gates, `RepCountingSession`
       facade with manual corrections.
-- [ ] Inference-rate monitor (10 Hz gate: degrade → fallback, recovery hysteresis).
-- [ ] Set activity detector (ready pose → 3 s → start; idle/target → stop).
-- [ ] Enrollment (signal selection, thresholds, rest side, rep durations), trial +
+- [x] Inference-rate monitor (10 Hz gate: degrade → fallback, recovery hysteresis).
+- [x] Set activity detector (ready pose → 3 s → start; idle/target → stop).
+- [x] Enrollment (signal selection, thresholds, rest side, rep durations), trial +
       advisor.
-- [ ] Synthetic BlazePose generator; accuracy integration test (100 reps, ≤ 5 %).
+- [x] Synthetic BlazePose generator; accuracy integration test (100 reps, ≤ 5 %).
 
 ### Phase 3 — Workout engine & wellbeing · checkpoint `p3-session`
 
-- [ ] `WorkoutRunner` (wall clock, catch-up logging, pause/resume/skip, camera &
+- [x] `WorkoutRunner` (wall clock, catch-up logging, pause/resume/skip, camera &
       timer modes).
-- [ ] Voice cue planner + Korean cue catalogue (native numerals 1–50, clip ids).
-- [ ] Lock-screen projection; phase-end notification schedule.
-- [ ] Readiness assessment & adjuster; pain traffic light; minimum session;
+- [x] Voice cue planner + Korean cue catalogue (native numerals 1–50, clip ids).
+- [x] Lock-screen projection; phase-end notification schedule.
+- [x] Readiness assessment & adjuster; pain traffic light; minimum session;
       first-week planner; action-plan schedule.
 
 ### Phase 4 — Progression & reporting · checkpoint `p4-progress`
 
-- [ ] Rule chain (8 rules), policy, consistency advisor, deload tracking.
-- [ ] Theil–Sen, plateau detector; weekly review composer + diff.
-- [ ] Rings (week/day), calendar, records, muscle balance, feedback composer.
+- [x] Rule chain (8 rules), policy, consistency advisor, deload tracking.
+- [x] Theil–Sen, plateau detector; weekly review composer + diff.
+- [x] Rings (week/day), calendar, records, muscle balance, feedback composer.
 
 ### Phase 5 — AI planning · checkpoint `p5-ai`
 
-- [ ] Planning context, prompt, schema, validator, sanitizer.
-- [ ] Anthropic / OpenAI / Gemini / OpenRouter clients, retry policy, PKCE.
+- [x] Planning context, prompt, schema, validator, sanitizer.
+- [x] Anthropic / OpenAI / Gemini / OpenRouter clients, retry policy, PKCE.
 
 ### Phase 6 — Application & persistence · checkpoint `p6-app-core`
 
-- [ ] Ports and use cases (onboarding, today, start/run/finish workout, morning pain,
+- [x] Ports and use cases (onboarding, today, start/run/finish workout, morning pain,
       exercises & enrollment, goals, weekly review, reports, AI connect/plan, backup,
       action plans, settings).
-- [ ] SQLite schema, migrations, repositories; backup export/import + migrator.
-- [ ] Integration tests over `node:sqlite`.
+- [x] SQLite schema, migrations, repositories; backup export/import + migrator.
+- [x] Integration tests over `node:sqlite`.
 
 ### Phase 7 — Design system & mobile app · checkpoint `p7-mobile`
 
-- [ ] `@yo/ui`: tokens, rings, circular timer, numerals, cards, buttons, controls.
-- [ ] Expo app: router tabs and modal flows, composition root, adapters, screens.
-- [ ] Native pose module `@yo/pose-native` (`packages/pose-native`, ADR 0010): Swift/Kotlin
+- [x] `@yo/ui`: tokens, rings, circular timer, numerals, cards, buttons, controls.
+- [x] Expo app: router tabs and modal flows, composition root, adapters, screens.
+- [x] Native pose module `@yo/pose-native` (`packages/pose-native`, ADR 0010): Swift/Kotlin
       MediaPipe plugin + VisionCamera frame processor. Written and unit-tested in Node;
       compile and device verification pending (package README).
-- [ ] jest-expo component/screen tests; Maestro flows.
+- [x] jest-expo component/screen tests; Maestro flows.
 
 ### Phase 8 — End-to-end proof · checkpoint `p8-e2e`
 
-- [ ] Headless journeys (`e2e/`): onboarding → first week → camera & timer workouts →
+- [x] Headless journeys (`e2e/`): onboarding → first week → camera & timer workouts →
       pain red → weekly review → AI proposal (fake provider) → backup/restore.
-- [ ] CI pipeline green; device verification checklist.
+- [x] CI pipeline green; device verification checklist (`docs/device-verification.md`).
 
 ### Final gate — `final`
 
