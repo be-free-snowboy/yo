@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createTestApplication } from '../testing'
-import { onboard } from './fixtures'
+import { onboard, seed, trained } from './fixtures'
 
 describe('preferences (설정)', () => {
     it('reads and changes voice and week start', async () => {
@@ -58,5 +58,28 @@ describe('preferences (설정)', () => {
             'tue',
             'sat',
         ])
+    })
+
+    it('new available days re-lay the next week on them (trial #4, H1)', async () => {
+        const t = createTestApplication()
+        const seeded = await seed(
+            t.repos,
+            [{ key: 'squat', sets: 2, reps: 10 }],
+            { date: '2026-12-14', days: ['mon', 'wed', 'fri'] }
+        )
+        await trained(t.repos, ['2026-12-14', '2026-12-16'], seeded.pieces, {
+            rpe: 6,
+        })
+        t.clock.setLocal('2026-12-17', '09:00')
+        ;(
+            await t.app.updatePreferences.execute({
+                availableDays: ['sat', 'sun'],
+            })
+        ).unwrap()
+        t.clock.setLocal('2026-12-20', '20:00')
+        const proposal = (await t.app.prepareReview.execute()).unwrap()
+        const days = proposal.plan.plannedDays()
+        expect(days.length).toBeGreaterThan(0)
+        for (const d of days) expect(['sat', 'sun']).toContain(d)
     })
 })

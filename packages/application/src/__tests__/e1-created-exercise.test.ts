@@ -1,3 +1,4 @@
+import { asId } from '@yo/domain'
 import { describe, expect, it } from 'vitest'
 import { SettingKeys } from '../shared/setting-keys'
 import { createTestApplication } from '../testing'
@@ -73,5 +74,20 @@ describe('trial #4, E1 — a registered exercise reaches the plan', () => {
                 (d) => d.exerciseId === created.exercise.id
             )
         ).toBe(false)
+    })
+
+    it('archiving the only planned exercise moves to the new one, without a pain reason', async () => {
+        const { t, created } = await weekWithNewExercise()
+        t.clock.setLocal('2026-12-18', '09:00')
+        ;(
+            await t.app.archiveExercise.execute({
+                exerciseId: asId('ex.squat'),
+            })
+        ).unwrap()
+        t.clock.setLocal('2026-12-20', '20:00')
+        const proposal = (await t.app.prepareReview.execute()).unwrap()
+        expect(proposal.restart).toBeUndefined()
+        expect(proposal.plan.allSetPieceIds()).toEqual([created.goal.id])
+        expect(proposal.feedback.sentences.join(' ')).not.toContain('통증')
     })
 })
