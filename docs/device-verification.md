@@ -30,6 +30,11 @@ short:
       no thermal drop below 10 Hz (spec Phase 0 gate).
 - [ ] Accuracy: 100 step-ups with at most 5 % error. Also try 20 cm and 10 cm boxes.
 - [ ] Standing still in front of the camera for 30 s counts nothing (trial #5, M8).
+      Repeat it on an 8 cm and a 10 cm box, and add a set with a half step: the
+      synthetic matrix with time-correlated noise over-counted exactly there (final
+      trial, F8).
+- [ ] Standing on the box for about 4 s in the middle of a set, and bumping the phone
+      mid-set: count the reps the camera loses and whether "+1" is offered (F9).
 - [ ] Left/right and mirroring: on the front camera, in portrait and in landscape, a
       raised **left** wrist is landmark 15 and moves up (P15).
 - [ ] Too dark, out of frame, or the phone moved: the coach says so, and repeated

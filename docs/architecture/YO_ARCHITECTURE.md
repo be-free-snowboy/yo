@@ -331,6 +331,16 @@ HysteresisRepCounter (+ RepGate, VisibilityGate) → RepEvent`, with
     matrix; it needs device validation (spec Phase 0) before it can be claimed for
     phones.
 
+    The final trial measured both directions out of sample. With white noise, five new
+    scripts (3 reps on 3; a 4 s stand on the box mid-set; 20 quick reps; 3 s out of
+    frame; the phone bumped 3 % of the image) over seeds 91–92 gave 0 over-counts. With
+    time-correlated landmark noise (AR(1), τ 80–250 ms, σ 0.006–0.010 on top of white
+    σ 0.004), 12 of 698 camera-counted sets over-counted by 1–4: standing still on an
+    8 cm box, and a half step on 8–10 cm boxes (final trial, F8). A 4 s stand on the box
+    loses that rep in about half the sets, and a bumped phone loses one, both without the
+    "+1" notice (F9). Real pose noise is correlated, so low boxes are the case to check
+    first on a phone (`docs/device-verification.md`).
+
 - **Enrollment.** From a reference clip: extract and normalize frames, compute every
   candidate signal, score each by periodicity (normalized autocorrelation peak in the
   plausible rep-period band) × amplitude (robust p95 − p5 relative to the signal's
