@@ -2,6 +2,7 @@ import {
     GoalHistory,
     LocalDate,
     PainScore,
+    ReadinessChecks,
     Rpe,
     SetLogs,
     type SetLog,
@@ -24,6 +25,12 @@ export interface DayLog {
     readonly light?: PainLight
     readonly corrections?: number
     readonly countedBy?: 'camera' | 'manual' | 'timer'
+    /** Exercise keys the user named as painful. */
+    readonly painful?: readonly string[]
+    readonly minimal?: boolean
+    readonly readiness?: { sleep: number; fatigue: number; pain: number }
+    /** Logged dose per set when lighter than the goal (marks the sets adjusted). */
+    readonly dose?: number
 }
 
 let sessionSeq = 0
@@ -46,7 +53,10 @@ export function session(
                     setPieceId: goal.id,
                     setIndex,
                     achieved,
-                    target: goal.amount,
+                    target: day.dose ?? goal.amount,
+                    ...(day.dose !== undefined && day.dose < goal.amount
+                        ? { adjusted: true }
+                        : {}),
                     targetType: goal.target.type,
                     countedBy:
                         day.countedBy ??
@@ -63,8 +73,18 @@ export function session(
         date: LocalDate.of(day.date),
         startedAt: 0,
         endedAt: 10_000,
-        minimal: false,
+        minimal: day.minimal ?? false,
         setLogs: logs,
+        ...(day.readiness
+            ? { readiness: ReadinessChecks.parse(day.readiness).unwrap() }
+            : {}),
+        ...(day.painful
+            ? {
+                  painfulExercises: day.painful.map(
+                      (k) => (goals.get(k) as SetPiece).exerciseId
+                  ),
+              }
+            : {}),
         ...(day.rpe !== undefined ? { rpe: Rpe.of(day.rpe) } : {}),
         ...(day.light
             ? {

@@ -1,4 +1,4 @@
-import { Targets } from '@yo/domain'
+import { Targets, type ExerciseId, type GoalHistory } from '@yo/domain'
 import { WeekMetrics } from '../progression/exercise-week'
 import { GoalTrend } from '../progression/goal-trend'
 import {
@@ -6,9 +6,8 @@ import {
     type ProgressionPolicy,
 } from '../progression/policy'
 import type { GoalDiff, WeeklyReview } from '../progression/weekly-review'
-import type { GoalHistory, ExerciseId } from '@yo/domain'
-import type { Rings } from './rings'
 import { josa } from '../voice/josa'
+import type { Rings } from './rings'
 
 export interface WeeklyFeedback {
     /** Three sentences: this week's result, one strength, one change (spec "피드백"). */
@@ -20,6 +19,7 @@ export interface WeeklyFeedback {
 }
 
 const pct = (r: number) => `${Math.round(Math.min(r, 1) * 100)}%`
+const sign = (n: number) => (n > 0 ? `+${n}` : `−${-n}`)
 
 /**
  * Template feedback from the rule engine's results. Works without AI; an AI provider may
@@ -52,11 +52,13 @@ export class WeeklyFeedbackComposer {
             const result =
                 metrics.performedSets === 0
                     ? '이번 주는 못 했어요'
-                    : streak >= 2
-                      ? `${streak}주 연속 목표 달성`
-                      : metrics.allMet
-                        ? '목표 달성'
-                        : `목표의 ${pct(metrics.completion)} 달성`
+                    : metrics.expectedSets === 0
+                      ? '가볍게 했어요'
+                      : streak >= 2
+                        ? `${streak}주 연속 목표 달성`
+                        : metrics.allMet
+                          ? '목표 달성'
+                          : `목표의 ${pct(metrics.completion)} 달성`
             const diff = review.diffs.find(
                 (d) => d.exerciseId === week.exercise.id
             )
@@ -70,6 +72,12 @@ export class WeeklyFeedbackComposer {
             if (streak > 0 && (!best || streak > best.streak))
                 best = { name: week.exercise.name, streak }
         }
+        for (const diff of review.diffs.filter(
+            (d) => d.decision.action === 'resume'
+        ))
+            lines.push(
+                `${diff.name}: 쉬었던 운동, 다음 주 ${changePhrase(diff)}`
+            )
         return {
             sentences: [
                 this.result(review, rings),
@@ -102,46 +110,90 @@ export class WeeklyFeedbackComposer {
     }
 
     private change(review: WeeklyReview): string {
+        if (review.restart) return review.restart.reason
         if (review.scheduleSuggestion)
             return `다음 주는 ${review.scheduleSuggestion.reason}`
-        const removed = review.diffs.find((d) => d.decision.stopped)
-        if (removed)
-            return `${josa(removed.name, '은/는')} 통증 때문에 쉬어 가요. 계속 아프면 전문가와 상담해 보세요.`
-        const up = review.diffs.find(
-            (d) =>
-                d.changed &&
-                ['increase', 'addSet', 'switchHarder', 'restore'].includes(
-                    d.decision.action
-                )
-        )
-        if (up)
-            return `다음 주에는 ${up.name} ${josa(changePhrase(up), '으로/로')} 올려요.`
-        const down = review.diffs.find((d) => d.changed)
-        if (down)
-            return `다음 주에는 ${down.name} ${josa(changePhrase(down), '으로/로')} 맞춰요.`
-        return '다음 주도 같은 목표로 몸을 적응시켜요.'
+        const stopped = review.diffs.find((d) => d.decision.stopped)
+        if (stopped) return changeSentence(stopped)
+        const order = [
+            'switchHarder',
+            'addSet',
+            'increase',
+            'restore',
+            'resume',
+            'decrease',
+            'deload',
+            'switchEasier',
+        ]
+        const changed = review.diffs
+            .filter((d) => d.changed)
+            .toSorted(
+                (a, b) =>
+                    order.indexOf(a.decision.action) -
+                    order.indexOf(b.decision.action)
+            )
+        const first = changed[0]
+        return first
+            ? changeSentence(first)
+            : '다음 주도 같은 목표로 몸을 적응시켜요.'
     }
 }
 
-const sign = (n: number) => (n > 0 ? `+${n}` : `−${-n}`)
-
-/** "세트당 +2회", "+5초", "세트 +1", "유지", "스쿼트로 변경", "쉬어요". */
+/** A short noun phrase for the per-exercise line: "세트당 +2회", "+5초", "스쿼트로 변경". */
 export function changePhrase(diff: GoalDiff): string {
     const { before, after, decision } = diff
-    if (!after) return '쉬어요'
+    if (!after) return '휴식'
+    if (decision.action === 'resume') return '가볍게 다시 시작'
     if (after.exerciseId !== diff.exerciseId)
-        return `${josa(after.name, '으로/로')} 변경`
-    if (!diff.changed) return '유지'
+        return decision.action === 'switchEasier'
+            ? `${josa(after.name, '으로/로')} 가볍게`
+            : `${josa(after.name, '으로/로')} 변경`
+    if (!diff.changed || !before) return '유지'
     if (decision.action === 'deload') return '회복 주간'
+    if (decision.action === 'restore') return '이전 목표로 복귀'
     const parts: string[] = []
+    if (after.sets !== before.sets)
+        parts.push(`세트 ${sign(after.sets - before.sets)}`)
     const delta = Targets.amount(after.target) - Targets.amount(before.target)
-    if (delta !== 0)
+    if (after.target.type !== before.target.type)
+        parts.push(
+            `${Targets.amount(after.target)}${after.target.type === 'time' ? '초' : '회'} 목표로 변경`
+        )
+    else if (delta !== 0)
         parts.push(
             after.target.type === 'reps'
                 ? `세트당 ${sign(delta)}회`
                 : `${sign(delta)}초`
         )
-    if (after.sets !== before.sets)
-        parts.push(`세트 ${sign(after.sets - before.sets)}`)
-    return parts.join(', ')
+    return parts.join(', ') || '유지'
+}
+
+/** One full sentence for the "change" line, worded per action (trial #2, m2). */
+export function changeSentence(diff: GoalDiff): string {
+    const { name, after, decision } = diff
+    const subject = josa(name, '은/는')
+    const object = josa(name, '을/를')
+    const consult = '계속 아프면 전문가와 상담해 보세요.'
+    switch (decision.action) {
+        case 'remove':
+            return `${subject} 통증 때문에 다음 주에 쉬어 가요. ${consult}`
+        case 'switchEasier':
+            return `${subject} 통증 때문에 다음 주에 ${josa(after?.name ?? '', '으로/로')} 가볍게 해요. ${consult}`
+        case 'switchHarder':
+            return `다음 주에는 ${object} ${josa(after?.name ?? '', '으로/로')} 바꿔서 해요.`
+        case 'addSet':
+            return `다음 주에는 ${object} 한 세트 더 해요.`
+        case 'restore':
+            return `회복 주간을 마쳤어요. 다음 주에는 ${name} 이전 목표로 돌아가요.`
+        case 'resume':
+            return `쉬었던 ${object} 다음 주에 가볍게 다시 시작해요. ${consult.replace('계속', '다시')}`
+        case 'deload':
+            return `다음 주는 ${name} 회복 주간이에요.`
+        case 'increase':
+            return `다음 주에는 ${name} ${josa(changePhrase(diff), '으로/로')} 올려요.`
+        case 'decrease':
+            return `다음 주에는 ${name} ${josa(changePhrase(diff), '으로/로')} 맞춰요.`
+        default:
+            return `다음 주에는 ${name} ${josa(changePhrase(diff), '으로/로')} 해요.`
+    }
 }

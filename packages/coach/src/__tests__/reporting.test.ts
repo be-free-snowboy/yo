@@ -16,6 +16,7 @@ import {
     WeeklyFeedbackComposer,
     WeeklyReviewComposer,
     changePhrase,
+    changeSentence,
     josa,
     weekdayHeaders,
 } from '../index'
@@ -314,7 +315,7 @@ describe('WeeklyFeedbackComposer', () => {
         expect(fb.sentences[2]).toBe('다음 주에는 스텝업 세트당 +1회로 올려요.')
         expect(fb.perExercise).toEqual([
             '스텝업: 목표 달성, 다음 주 세트당 +1회',
-            '플랭크: 목표 달성, 다음 주 +5초',
+            '플랭크: 목표 달성, 다음 주 +4초',
         ])
         expect(fb.recountHints).toEqual([])
     })
@@ -353,13 +354,14 @@ describe('WeeklyFeedbackComposer', () => {
                 sets: { step: [10, 10, 10], plank: [40, 40] },
                 rpe: 6,
                 light: 'red' as const,
+                painful: ['step'],
             }))
         )
         const fb = composer.compose(r, rings, h)
         expect(fb.sentences[2]).toBe(
-            '스텝업은 통증 때문에 쉬어 가요. 계속 아프면 전문가와 상담해 보세요.'
+            '스텝업은 통증 때문에 다음 주에 쉬어 가요. 계속 아프면 전문가와 상담해 보세요.'
         )
-        expect(changePhrase(r.diffs[0]!)).toBe('쉬어요')
+        expect(changePhrase(r.diffs[0]!)).toBe('휴식')
     })
 })
 
@@ -374,5 +376,97 @@ describe('josa', () => {
         expect(josa('+3', '으로/로')).toBe('+3으로')
         expect(josa('Plank', '이/가')).toBe('Plank가')
         expect(josa('', '과/와')).toBe('와')
+    })
+})
+
+describe('feedback sentences for every action (trial #2, m2)', () => {
+    const base = {
+        exerciseId: asId<'Exercise'>('ex.squat'),
+        name: '스쿼트',
+        before: { sets: 3, target: { type: 'reps' as const, reps: 10 } },
+        changed: true,
+    }
+    const after = (
+        o: Partial<{
+            exerciseId: string
+            name: string
+            sets: number
+            reps: number
+        }> = {}
+    ) => ({
+        exerciseId: asId<'Exercise'>(o.exerciseId ?? 'ex.squat'),
+        name: o.name ?? '스쿼트',
+        sets: o.sets ?? 3,
+        target: { type: 'reps' as const, reps: o.reps ?? 10 },
+    })
+    const d = (action: string, a?: ReturnType<typeof after>) => ({
+        ...base,
+        ...(a ? { after: a } : {}),
+        decision: {
+            exerciseId: base.exerciseId,
+            ruleId: 'x',
+            action: action as never,
+            reason: '',
+        },
+    })
+    it.each([
+        [
+            'increase',
+            after({ reps: 12 }),
+            '세트당 +2회',
+            '다음 주에는 스쿼트 세트당 +2회로 올려요.',
+        ],
+        [
+            'decrease',
+            after({ reps: 9 }),
+            '세트당 −1회',
+            '다음 주에는 스쿼트 세트당 −1회로 맞춰요.',
+        ],
+        [
+            'addSet',
+            after({ sets: 4 }),
+            '세트 +1',
+            '다음 주에는 스쿼트를 한 세트 더 해요.',
+        ],
+        [
+            'deload',
+            after({ sets: 2 }),
+            '회복 주간',
+            '다음 주는 스쿼트 회복 주간이에요.',
+        ],
+        [
+            'restore',
+            after({ sets: 3, reps: 13 }),
+            '이전 목표로 복귀',
+            '회복 주간을 마쳤어요. 다음 주에는 스쿼트 이전 목표로 돌아가요.',
+        ],
+        [
+            'switchHarder',
+            after({ exerciseId: 'ex.lunge', name: '리버스 런지' }),
+            '리버스 런지로 변경',
+            '다음 주에는 스쿼트를 리버스 런지로 바꿔서 해요.',
+        ],
+        [
+            'switchEasier',
+            after({ exerciseId: 'ex.sit', name: '의자 앉았다 일어서기' }),
+            '의자 앉았다 일어서기로 가볍게',
+            '스쿼트는 통증 때문에 다음 주에 의자 앉았다 일어서기로 가볍게 해요. 계속 아프면 전문가와 상담해 보세요.',
+        ],
+        [
+            'remove',
+            undefined,
+            '휴식',
+            '스쿼트는 통증 때문에 다음 주에 쉬어 가요. 계속 아프면 전문가와 상담해 보세요.',
+        ],
+        [
+            'resume',
+            after({ reps: 7 }),
+            '가볍게 다시 시작',
+            '쉬었던 스쿼트를 다음 주에 가볍게 다시 시작해요. 다시 아프면 전문가와 상담해 보세요.',
+        ],
+    ] as const)('%s', (action, a, phrase, sentence) => {
+        const diff = d(action, a)
+        expect(changePhrase(diff)).toBe(phrase)
+        expect(changeSentence(diff)).toBe(sentence)
     })
 })

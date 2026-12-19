@@ -59,6 +59,8 @@ function ctx(input: {
     history?: readonly SetPiece[]
     previous?: { goal: SetPiece; sets: readonly number[] }
     adherence?: number
+    previousAdherence?: number
+    trainedDays?: number
     variants?: readonly Exercise[]
 }): RuleContext {
     const ex = input.ex ?? motion('step-up')
@@ -79,8 +81,11 @@ function ctx(input: {
             weekStart: day(weekStart),
             exercise: ex,
             goal,
+            plannedDays: 1,
             plannedSets: input.plannedSets ?? goal.sets,
             logs: s.setLogs,
+            adjustedLogs: [],
+            trainedDays: sets.length > 0 ? (input.trainedDays ?? 1) : 0,
             ...(input.rpe !== undefined ? { rpe: input.rpe } : {}),
             ...(input.light ? { light: input.light } : {}),
         }
@@ -106,6 +111,9 @@ function ctx(input: {
             : undefined,
         trend: new GoalTrend(history),
         adherence: input.adherence ?? 1,
+        ...(input.previousAdherence !== undefined
+            ? { previousAdherence: input.previousAdherence }
+            : {}),
         policy,
         exerciseById: (id) => (input.variants ?? []).find((v) => v.id === id),
     }
@@ -191,11 +199,11 @@ describe('rule chain (spec weekly rule table)', () => {
         const easy = chain.decide(
             ctx({ ex: plank, goal, sets: [40, 40, 40], rpe: 5 })
         )
-        expect(easy.change?.target).toEqual({ type: 'time', seconds: 45 })
+        expect(easy.change?.target).toEqual({ type: 'time', seconds: 44 }) // +10 % is the ceiling (M6)
         const ok = chain.decide(
             ctx({ ex: plank, goal, sets: [40, 40, 40], rpe: 8 })
         )
-        expect(ok.change?.target).toEqual({ type: 'time', seconds: 41 }) // 5 % rounds back to 40, so +1 s minimum
+        expect(ok.change?.target).toEqual({ type: 'time', seconds: 42 }) // +5 %: rounding down to 5 s would undo it
         expect(
             chain.decide(ctx({ ex: plank, goal, sets: [40, 40, 40] }))
         ).toMatchObject({ action: 'hold' })
@@ -568,7 +576,7 @@ describe('WeeklyReviewComposer', () => {
         })
         expect(byName['플랭크']).toMatchObject({
             changed: true,
-            after: { target: { seconds: 45 } },
+            after: { target: { seconds: 44 } },
         })
         expect(byName['스쿼트']).toMatchObject({
             changed: false,
@@ -601,6 +609,8 @@ describe('WeeklyReviewComposer', () => {
                 sets: { step: [11, 11, 11], plank: [40, 40], squat: [10, 10] },
                 rpe: 5,
                 light: 'red',
+                // "어느 운동이 아팠나요?" → step-up and squat; the plank did not hurt.
+                painful: ['step', 'squat'],
             },
         ]
         const userEdit = SetPiece.forTime(

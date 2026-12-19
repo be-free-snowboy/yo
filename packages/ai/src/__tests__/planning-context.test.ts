@@ -28,7 +28,7 @@ describe('PlanningContextBuilder', () => {
             payload.exercises.map((e) => [e.ref, e.name, e.nextWeek])
         ).toEqual([
             ['e1', '스텝업', { sets: 3, reps: 11 }],
-            ['e2', '플랭크', { sets: 2, seconds: 45 }],
+            ['e2', '플랭크', { sets: 2, seconds: 44 }],
             ['e3', '스쿼트', { sets: 2, reps: 10 }],
         ])
         expect(payload.exercises[0]).toMatchObject({
@@ -140,17 +140,18 @@ describe('PlanningContextBuilder', () => {
         expect(ctx.refs.get(stepRef)?.setPieceId).toBeUndefined()
     })
 
-    it('marks a red exercise the rule engine kept (user edit) as not schedulable', () => {
+    it('marks a red exercise as not schedulable even when the user had edited its goal', () => {
         const s = scenario('red', { plankUserEdit: true })
         const ctx = builder.build(s.input).unwrap()
         const plank = ctx.payload.exercises.find((e) => e.name === '플랭크')
+        // Since trial #2 (M5) a red light wins over a user edit in the rule engine too.
         expect(plank).toMatchObject({
             schedulable: false,
             nextWeek: null,
-            ruleDays: ['mon', 'wed', 'fri'],
+            ruleDays: [],
+            decision: { action: 'remove' },
         })
         expect(ctx.refs.get(plank?.ref ?? '')).toMatchObject({
-            setPieceId: 'sp-plank-user',
             schedulable: false,
         })
     })

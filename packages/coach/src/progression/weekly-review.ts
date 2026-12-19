@@ -1,4 +1,6 @@
 import {
+    DomainError,
+    InvariantViolation,
     GoalHistory,
     Result,
     SetPiece,
@@ -11,10 +13,12 @@ import {
     type IdGenerator,
     type LocalDate,
     type Session,
+    type SetLog,
     type SetPieceId,
     type Target,
     type Weekday,
 } from '@yo/domain'
+import { ReadinessAssessor } from '../wellbeing/readiness'
 import { PainLights, WeekMetrics, type ExerciseWeek } from './exercise-week'
 import { GoalTrend } from './goal-trend'
 import { PlateauDetector, type PlateauFlag } from './plateau'
@@ -24,7 +28,7 @@ import { RuleChain, type ProgressionDecision } from './rules'
 export interface ReviewInput {
     /** The week being reviewed. */
     readonly plan: WeekPlan
-    /** The plan of the week before, for "two weeks running" rules. */
+    /** The plan of the week before, for "two weeks running" rules and paused exercises. */
     readonly previousPlan?: WeekPlan
     readonly exercises: readonly Exercise[]
     readonly histories: ReadonlyMap<ExerciseId, GoalHistory>
@@ -36,7 +40,8 @@ export interface ReviewInput {
 export interface GoalDiff {
     readonly exerciseId: ExerciseId
     readonly name: string
-    readonly before: { readonly sets: number; readonly target: Target }
+    /** Absent for an exercise coming back after a pause (it was not planned this week). */
+    readonly before?: { readonly sets: number; readonly target: Target }
     /** Absent when the exercise leaves next week's plan. */
     readonly after?: {
         readonly exerciseId: ExerciseId
@@ -73,19 +78,37 @@ export interface WeeklyReview {
     /** Next week's plan, status `proposed`. */
     readonly proposedPlan: WeekPlan
     readonly scheduleSuggestion?: ScheduleSuggestion
+    /**
+     * Set when every exercise had to stop for pain and the proposal is empty. The coach
+     * must not go silent (trial #2, M8): the application builds a gentle restart week
+     * (FirstWeekPlanner without the painful exercises) and shows this reason.
+     */
+    readonly restart?: {
+        readonly reason: string
+        readonly excluded: readonly ExerciseId[]
+    }
     readonly plateaus: readonly PlateauFlag[]
     readonly weeks: readonly ExerciseWeek[]
 }
+
+/** A freshly made goal version that must be stored on acceptance. */
+const wrap = (r: Result<SetPiece, ValidationError>) =>
+    r.map((piece) => ({ piece, isNew: true }))
+
+const RESUME_REASON =
+    '통증으로 쉬었던 운동을 가볍게 다시 시작해요. 다시 아프면 멈추고 전문가와 상담하세요.'
 
 /**
  * Builds next week's proposal from last week (spec "주간 리뷰"): the rule chain decides
  * per exercise, the composer turns decisions into new goal *versions* (invariant 4) and a
  * proposed plan with the same day layout, plus the diff the user reviews. Nothing changes
- * until the user accepts.
+ * until the user accepts. Never throws: domain invariant failures come back as
+ * `review.failed`.
  */
 export class WeeklyReviewComposer {
     private readonly chain: RuleChain
     private readonly plateau: PlateauDetector
+    private readonly readiness = new ReadinessAssessor()
 
     constructor(
         private readonly policy: ProgressionPolicy = DEFAULT_PROGRESSION_POLICY,
@@ -99,11 +122,32 @@ export class WeeklyReviewComposer {
         input: ReviewInput,
         ids: IdGenerator
     ): Result<WeeklyReview, ValidationError> {
+        try {
+            return this.composeUnsafe(input, ids)
+        } catch (error) {
+            if (
+                error instanceof DomainError ||
+                error instanceof InvariantViolation
+            )
+                return Result.err(
+                    new ValidationError('review.failed', error.message)
+                )
+            throw error
+        }
+    }
+
+    private composeUnsafe(
+        input: ReviewInput,
+        ids: IdGenerator
+    ): Result<WeeklyReview, ValidationError> {
         const { plan } = input
         const nextWeekStart = plan.weekStart.addDays(7)
         const byId = new Map(input.exercises.map((e) => [e.id, e]))
         const pieces = this.indexPieces(input.histories)
         const adherence = this.adherence(plan, input.sessions)
+        const previousAdherence = input.previousPlan
+            ? this.adherence(input.previousPlan, input.sessions).ratio
+            : undefined
         const weeks = this.exerciseWeeks(plan, input.sessions, pieces, byId)
         const previousWeeks = input.previousPlan
             ? this.exerciseWeeks(
@@ -117,16 +161,41 @@ export class WeeklyReviewComposer {
         const diffs: GoalDiff[] = []
         const newGoals: SetPiece[] = []
         const replacement = new Map<SetPieceId, SetPieceId | null>()
-        let histories = new Map(input.histories)
+        const histories = new Map(input.histories)
+        const historyOf = (id: ExerciseId) =>
+            histories.get(id) ?? new GoalHistory(id, [])
+        const remember = (piece: SetPiece) => {
+            newGoals.push(piece)
+            histories.set(
+                piece.exerciseId,
+                historyOf(piece.exerciseId).append(piece)
+            )
+        }
 
         for (const week of weeks) {
             const history =
-                histories.get(week.exercise.id) ??
-                new GoalHistory(week.exercise.id, [week.goal])
+                historyOf(week.exercise.id).all().length > 0
+                    ? historyOf(week.exercise.id)
+                    : new GoalHistory(week.exercise.id, [week.goal])
             const previous = previousWeeks.find(
                 (w) => w.exercise.id === week.exercise.id
             )
             const metrics = WeekMetrics.of(week, this.policy.assumedRpe)
+            const ruled = this.chain.decide({
+                week,
+                previous,
+                metrics,
+                previousMetrics: previous
+                    ? WeekMetrics.of(previous, this.policy.assumedRpe)
+                    : undefined,
+                trend: new GoalTrend(history),
+                adherence: adherence.ratio,
+                ...(previousAdherence !== undefined
+                    ? { previousAdherence }
+                    : {}),
+                policy: this.policy,
+                exerciseById: (id) => byId.get(id),
+            })
             const userEdit = history
                 .all()
                 .find(
@@ -134,28 +203,38 @@ export class WeeklyReviewComposer {
                         !v.validFrom.isBefore(nextWeekStart) &&
                         v.source === 'user'
                 )
-            const decision: ProgressionDecision = userEdit
-                ? {
-                      exerciseId: week.exercise.id,
-                      ruleId: 'user-edit',
-                      action: 'hold',
-                      reason: '직접 바꾼 목표를 그대로 써요.',
-                  }
-                : this.chain.decide({
-                      week,
-                      previous,
-                      metrics,
-                      previousMetrics: previous
-                          ? WeekMetrics.of(previous, this.policy.assumedRpe)
-                          : undefined,
-                      trend: new GoalTrend(history),
-                      adherence: adherence.ratio,
-                      policy: this.policy,
-                      exerciseById: (id) => byId.get(id),
-                  })
-            const current =
-                userEdit ?? history.currentAt(nextWeekStart) ?? week.goal
             const before = { sets: week.goal.sets, target: week.goal.target }
+            let current =
+                userEdit ?? history.currentAt(nextWeekStart) ?? week.goal
+            let decision: ProgressionDecision = ruled
+
+            // A user's own edit is respected, except against pain (trial #2, M5): red
+            // always wins, and with yellow an edit that adds volume falls back to the
+            // goal of this week.
+            if (userEdit && ruled.ruleId !== 'pain-red') {
+                if (
+                    metrics.light === 'yellow' &&
+                    userEdit.volume() > week.goal.volume()
+                ) {
+                    decision = {
+                        ...ruled,
+                        ruleId: 'user-edit-held',
+                        action: 'hold',
+                        reason: '통증이 남아 있어서 올린 목표 대신 지금 목표를 유지해요.',
+                        change: {
+                            sets: week.goal.sets,
+                            target: week.goal.target,
+                        },
+                    }
+                } else {
+                    decision = {
+                        exerciseId: week.exercise.id,
+                        ruleId: 'user-edit',
+                        action: 'hold',
+                        reason: '직접 바꾼 목표를 그대로 써요.',
+                    }
+                }
+            }
 
             if (decision.action === 'remove') {
                 replacement.set(week.goal.id, null)
@@ -169,10 +248,10 @@ export class WeeklyReviewComposer {
                 continue
             }
 
-            const targetExercise = decision.switchTo
+            const target = decision.switchTo
                 ? byId.get(decision.switchTo)
                 : week.exercise
-            if (!targetExercise)
+            if (!target)
                 return Result.err(
                     new ValidationError(
                         'review.variant_missing',
@@ -181,39 +260,57 @@ export class WeeklyReviewComposer {
                 )
             let next: SetPiece = current
             if (decision.switchTo) {
-                const variantHistory = histories.get(targetExercise.id)
                 const made = this.variantGoal(
-                    targetExercise,
-                    variantHistory,
+                    target,
+                    histories.get(target.id),
                     decision,
                     nextWeekStart,
                     ids
                 )
                 if (!made.ok) return Result.err(made.error)
-                next = made.value
-            } else if (decision.change) {
-                const revised = current.revise(
-                    ids.next<'SetPiece'>('sp'),
-                    decision.change,
-                    {
-                        validFrom: nextWeekStart,
-                        source: 'rule',
-                        reason: decision.reason,
-                    },
-                    targetExercise
-                )
-                if (!revised.ok) return Result.err(revised.error)
-                next = revised.value
-            }
-            if (next !== current) {
-                newGoals.push(next)
-                const h =
-                    histories.get(next.exerciseId) ??
-                    new GoalHistory(next.exerciseId, [])
-                histories = new Map(histories).set(
-                    next.exerciseId,
-                    h.append(next)
-                )
+                next = made.value.piece
+                if (made.value.isNew) remember(next)
+            } else {
+                // Invariant 3 at scheduling time: a reps goal whose template was removed
+                // becomes a timed goal for this exercise only (trial #2, m10).
+                if (!current.isCompatibleWith(target)) {
+                    const converted = history.convertToTimed(
+                        current,
+                        ids.next<'SetPiece'>('sp'),
+                        {
+                            validFrom: nextWeekStart,
+                            source: 'rule',
+                            reason: '동작 등록이 없어서 시간 목표로 바꿨어요.',
+                        },
+                        target
+                    )
+                    if (!converted.ok) return Result.err(converted.error)
+                    remember(converted.value)
+                    current = converted.value
+                    next = current
+                    decision = {
+                        exerciseId: target.id,
+                        ruleId: 'template-removed',
+                        action: 'hold',
+                        reason: '동작 등록이 없어서 시간 목표로 바꿨어요.',
+                    }
+                }
+                if (decision.change) {
+                    const revised = historyOf(target.id).revise(
+                        current,
+                        ids.next<'SetPiece'>('sp'),
+                        decision.change,
+                        {
+                            validFrom: nextWeekStart,
+                            source: 'rule',
+                            reason: decision.reason,
+                        },
+                        target
+                    )
+                    if (!revised.ok) return Result.err(revised.error)
+                    next = revised.value
+                    remember(next)
+                }
             }
             replacement.set(week.goal.id, next.id)
             diffs.push({
@@ -221,8 +318,8 @@ export class WeeklyReviewComposer {
                 name: week.exercise.name,
                 before,
                 after: {
-                    exerciseId: targetExercise.id,
-                    name: targetExercise.name,
+                    exerciseId: target.id,
+                    name: target.name,
                     sets: next.sets,
                     target: next.target,
                 },
@@ -233,10 +330,32 @@ export class WeeklyReviewComposer {
             })
         }
 
-        const proposed = this.proposePlan(plan, nextWeekStart, replacement, ids)
+        const resumed = this.resumePaused(
+            input,
+            weeks,
+            previousWeeks,
+            historyOf,
+            byId,
+            nextWeekStart,
+            ids
+        )
+        if (!resumed.ok) return Result.err(resumed.error)
+        for (const r of resumed.value) {
+            remember(r.piece)
+            diffs.push(r.diff)
+        }
+
+        const proposed = this.proposePlan(
+            plan,
+            nextWeekStart,
+            replacement,
+            resumed.value,
+            ids
+        )
         if (!proposed.ok) return Result.err(proposed.error)
 
         const plateaus = weeks.flatMap((week) => {
+            const harder = week.exercise.progression.harderVariantId
             const flag = this.plateau.detect(
                 week.exercise,
                 this.weeklyVolumes(
@@ -244,15 +363,14 @@ export class WeeklyReviewComposer {
                     plan.weekStart,
                     input.sessions
                 ),
-                Boolean(
-                    week.exercise.progression.harderVariantId &&
-                    byId.has(week.exercise.progression.harderVariantId)
-                )
+                Boolean(harder && byId.has(harder))
             )
             return flag ? [flag] : []
         })
 
         const suggestion = this.scheduleSuggestion(plan, adherence)
+        const empty =
+            proposed.value.allSetPieceIds().length === 0 && weeks.length > 0
         return Result.ok(
             Object.freeze({
                 weekStart: plan.weekStart,
@@ -262,6 +380,20 @@ export class WeeklyReviewComposer {
                 newGoals: Object.freeze(newGoals),
                 proposedPlan: proposed.value,
                 ...(suggestion ? { scheduleSuggestion: suggestion } : {}),
+                ...(empty
+                    ? {
+                          restart: {
+                              reason: '통증 때문에 이번 계획의 운동을 모두 쉬어요. 아프지 않은 가벼운 운동으로 다시 짤게요.',
+                              excluded: Object.freeze(
+                                  diffs
+                                      .filter(
+                                          (d) => d.decision.action === 'remove'
+                                      )
+                                      .map((d) => d.exerciseId)
+                              ),
+                          },
+                      }
+                    : {}),
                 plateaus: Object.freeze(plateaus),
                 weeks: Object.freeze(weeks),
             })
@@ -287,6 +419,94 @@ export class WeeklyReviewComposer {
         }
     }
 
+    /**
+     * Exercises dropped for pain last week come back, gently, when nothing hurt this week
+     * (trial #2, M8): at the recovery level, on their former days.
+     */
+    private resumePaused(
+        input: ReviewInput,
+        weeks: readonly ExerciseWeek[],
+        previousWeeks: readonly ExerciseWeek[],
+        historyOf: (id: ExerciseId) => GoalHistory,
+        byId: Map<ExerciseId, Exercise>,
+        validFrom: LocalDate,
+        ids: IdGenerator
+    ): Result<
+        { piece: SetPiece; diff: GoalDiff; days: Weekday[] }[],
+        ValidationError
+    > {
+        const prev = input.previousPlan
+        if (!prev) return Result.ok([])
+        const inPlan = new Set(weeks.map((w) => w.exercise.id))
+        const redThisWeek = weeks.some((w) => w.light === 'red')
+        const out: { piece: SetPiece; diff: GoalDiff; days: Weekday[] }[] = []
+        if (redThisWeek) return Result.ok(out)
+        for (const pw of previousWeeks) {
+            const easier = pw.exercise.progression.easierVariantId
+            if (
+                pw.light !== 'red' ||
+                inPlan.has(pw.exercise.id) ||
+                (easier && inPlan.has(easier))
+            )
+                continue
+            const exercise = byId.get(pw.exercise.id)
+            if (!exercise) continue
+            const history = historyOf(exercise.id)
+            const base = history.currentAt(validFrom) ?? pw.goal
+            const amount = Math.max(
+                1,
+                Math.round(base.amount * this.policy.deloadKeep)
+            )
+            const decision: ProgressionDecision = {
+                exerciseId: exercise.id,
+                ruleId: 'resume-after-pain',
+                action: 'resume',
+                reason: RESUME_REASON,
+            }
+            const change = {
+                target:
+                    base.target.type === 'reps'
+                        ? { type: 'reps' as const, reps: amount }
+                        : { type: 'time' as const, seconds: amount },
+            }
+            const piece = base.isCompatibleWith(exercise)
+                ? history.revise(
+                      base,
+                      ids.next<'SetPiece'>('sp'),
+                      change,
+                      { validFrom, source: 'rule', reason: RESUME_REASON },
+                      exercise
+                  )
+                : history.convertToTimed(
+                      base,
+                      ids.next<'SetPiece'>('sp'),
+                      { validFrom, source: 'rule', reason: RESUME_REASON },
+                      exercise
+                  )
+            if (!piece.ok) return Result.err(piece.error)
+            const days = prev
+                .plannedDays()
+                .filter((d) => prev.setPiecesOn(d).includes(pw.goal.id))
+            out.push({
+                piece: piece.value,
+                days,
+                diff: {
+                    exerciseId: exercise.id,
+                    name: exercise.name,
+                    after: {
+                        exerciseId: exercise.id,
+                        name: exercise.name,
+                        sets: piece.value.sets,
+                        target: piece.value.target,
+                    },
+                    decision,
+                    changed: true,
+                },
+            })
+        }
+        return Result.ok(out)
+    }
+
     private indexPieces(
         histories: ReadonlyMap<ExerciseId, GoalHistory>
     ): Map<SetPieceId, SetPiece> {
@@ -294,6 +514,15 @@ export class WeeklyReviewComposer {
         for (const history of histories.values())
             for (const v of history.all()) out.set(v.id, v)
         return out
+    }
+
+    /** A session is a normal day: not the 5-minute version and readiness not lowered. */
+    private isFullDay(session: Session): boolean {
+        if (session.minimal) return false
+        return (
+            !session.readiness ||
+            this.readiness.assess(session.readiness).level === 'good'
+        )
     }
 
     private exerciseWeeks(
@@ -316,24 +545,40 @@ export class WeeklyReviewComposer {
             const withExercise = weekSessions.filter((s) =>
                 s.setLogs.some((l) => l.exerciseId === exercise.id)
             )
+            const logs: SetLog[] = []
+            const adjusted: SetLog[] = []
+            const fullDays = new Set<string>()
+            for (const s of withExercise) {
+                for (const l of s.setLogs) {
+                    if (l.exerciseId !== exercise.id) continue
+                    const evidence =
+                        this.isFullDay(s) &&
+                        !l.adjusted &&
+                        l.target >= goal.amount &&
+                        l.setPieceId === goal.id
+                    if (evidence) {
+                        logs.push(l)
+                        fullDays.add(s.date.toString())
+                    } else adjusted.push(l)
+                }
+            }
             const rpes = withExercise.flatMap((s) =>
                 s.rpe === undefined ? [] : [s.rpe as number]
+            )
+            const light = PainLights.worst(
+                withExercise.map((s) => s.lightFor(exercise.id))
             )
             weeks.push({
                 weekStart: plan.weekStart,
                 exercise,
                 goal,
+                plannedDays: days,
                 plannedSets: goal.sets * days,
-                logs: withExercise.flatMap((s) =>
-                    s.setLogs.filter((l) => l.exerciseId === exercise.id)
-                ),
+                logs,
+                adjustedLogs: adjusted,
+                trainedDays: fullDays.size,
                 ...(rpes.length > 0 ? { rpe: Math.max(...rpes) } : {}),
-                ...(() => {
-                    const light = PainLights.worst(
-                        withExercise.map((s) => s.light)
-                    )
-                    return light ? { light } : {}
-                })(),
+                ...(light ? { light } : {}),
             })
         }
         return weeks
@@ -356,63 +601,73 @@ export class WeeklyReviewComposer {
         })
     }
 
+    /** The variant's goal for next week; `isNew` only for a version that must be stored (B1). */
     private variantGoal(
         exercise: Exercise,
         history: GoalHistory | undefined,
         decision: ProgressionDecision,
         validFrom: LocalDate,
         ids: IdGenerator
-    ): Result<SetPiece, ValidationError> {
+    ): Result<{ piece: SetPiece; isNew: boolean }, ValidationError> {
         const current = history?.currentAt(validFrom) ?? history?.latest()
         const meta = {
             validFrom,
             source: 'rule' as const,
             reason: decision.reason,
         }
-        if (current) {
+        if (history && current) {
             // An easier variant keeps its own last goal; a harder one starts at the floor.
+            if (!current.isCompatibleWith(exercise))
+                return wrap(
+                    history.convertToTimed(
+                        current,
+                        ids.next<'SetPiece'>('sp'),
+                        meta,
+                        exercise
+                    )
+                )
             const change =
                 decision.action === 'switchEasier'
                     ? {}
                     : (decision.change ?? {})
-            if (
-                Object.keys(change).length === 0 &&
-                current.isCompatibleWith(exercise)
-            )
-                return Result.ok(current)
-            return current.revise(
-                ids.next<'SetPiece'>('sp'),
-                change,
-                meta,
-                exercise
+            if (Object.keys(change).length === 0)
+                return Result.ok({ piece: current, isNew: false })
+            return wrap(
+                history.revise(
+                    current,
+                    ids.next<'SetPiece'>('sp'),
+                    change,
+                    meta,
+                    exercise
+                )
             )
         }
-        const target =
+        const target: Target =
             decision.change?.target ??
             (exercise.isMotionCapable()
                 ? { type: 'reps', reps: exercise.progression.repFloor }
                 : { type: 'time', seconds: 20 })
         const shape = { sets: decision.change?.sets ?? 2, restSec: 45, ...meta }
-        if (target.type === 'reps') {
-            if (!exercise.isMotionCapable())
-                return SetPiece.forTime(
+        if (target.type === 'reps' && exercise.isMotionCapable())
+            return wrap(
+                SetPiece.forReps(
                     ids.next<'SetPiece'>('sp'),
                     exercise,
-                    20,
+                    target.reps,
                     shape
                 )
-            return SetPiece.forReps(
+            )
+        const seconds =
+            target.type === 'time'
+                ? target.seconds
+                : Math.max(10, target.reps * 3)
+        return wrap(
+            SetPiece.forTime(
                 ids.next<'SetPiece'>('sp'),
                 exercise,
-                target.reps,
+                seconds,
                 shape
             )
-        }
-        return SetPiece.forTime(
-            ids.next<'SetPiece'>('sp'),
-            exercise,
-            target.seconds,
-            shape
         )
     }
 
@@ -420,6 +675,7 @@ export class WeeklyReviewComposer {
         plan: WeekPlan,
         weekStart: LocalDate,
         replacement: Map<SetPieceId, SetPieceId | null>,
+        resumed: readonly { piece: SetPiece; days: Weekday[] }[],
         ids: IdGenerator
     ): Result<WeekPlan, ValidationError> {
         const days = emptyWeekDays()
@@ -431,6 +687,9 @@ export class WeeklyReviewComposer {
                 const to = replacement.has(id) ? replacement.get(id) : id
                 if (to && !next.includes(to)) next.push(to)
             }
+            for (const r of resumed)
+                if (r.days.includes(day) && !next.includes(r.piece.id))
+                    next.push(r.piece.id)
             days[day] = next
         }
         return WeekPlan.create({

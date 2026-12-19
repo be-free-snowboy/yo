@@ -149,23 +149,27 @@ describe('AiPlanSanitizer', () => {
         }
     })
 
-    it('never schedules a red exercise even when the rule plan kept it', () => {
+    it('never schedules a red exercise, even when the model places it', () => {
         const { s, ctx } = context('red', { plankUserEdit: true })
         const plank =
             ctx.payload.exercises.find((e) => e.name === '플랭크')?.ref ?? ''
         const out = sanitizer
             .sanitize(
-                { days: [], changes: [], weeklyFeedback: feedback },
+                {
+                    days: [{ weekday: 'mon', exercises: [plank] }],
+                    changes: [],
+                    weeklyFeedback: feedback,
+                },
                 ctx,
                 s.templateFeedback
             )
             .unwrap()
         expect(out.plan.allSetPieceIds()).not.toContain('sp-plank-user')
-        expect(s.review.proposedPlan.allSetPieceIds()).toContain(
+        expect(s.review.proposedPlan.allSetPieceIds()).not.toContain(
             'sp-plank-user'
         )
         expect(out.violations.filter((v) => v.ref === plank)).toEqual([
-            { code: 'red_light', ref: plank },
+            { code: 'red_light', ref: plank, weekday: 'mon' },
         ])
     })
 

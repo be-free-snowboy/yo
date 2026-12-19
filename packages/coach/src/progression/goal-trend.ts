@@ -23,6 +23,15 @@ export class GoalTrend {
             const current = versions[i] as SetPiece
             const previous = versions[i - 1] as SetPiece
             if (!isIncrease(previous, current)) break
+            // A return from a recovery week only gets back to where it was: not an
+            // increase, and it ends the run (trial #2, m5).
+            const beforeDeload = versions[i - 2]
+            if (
+                beforeDeload &&
+                current.sameGoalAs(beforeDeload) &&
+                previous.volume() <= beforeDeload.volume() * 0.75
+            )
+                break
             streak++
         }
         return streak

@@ -19,6 +19,7 @@ export type ProgressionAction =
     | 'restore'
     | 'remove'
     | 'switchEasier'
+    | 'resume'
 
 /** New goal values for the same exercise, or for the variant named by `switchTo`. */
 export interface GoalChange {
@@ -47,6 +48,8 @@ export interface RuleContext {
     readonly trend: GoalTrend
     /** Plan-level share of planned days actually trained. */
     readonly adherence: number
+    /** The same for the week before, when known. */
+    readonly previousAdherence?: number
     readonly policy: ProgressionPolicy
     /** The user's own exercises by id (variants must exist to be proposed). */
     readonly exerciseById: (id: ExerciseId) => Exercise | undefined
@@ -73,7 +76,8 @@ const decision = (
         ...extra,
     })
 
-const amountOf = (ctx: RuleContext) => ctx.week.goal.amount
+/** "3세트 모두", but "1세트" alone (trial #2, m2). */
+const setsPhrase = (sets: number) => (sets > 1 ? `${sets}세트 모두` : '1세트를')
 
 /** Pain red: drop the exercise or swap to the easier variant; progression stops. */
 export const PainRedRule: ProgressionRule = {
@@ -88,7 +92,10 @@ export const PainRedRule: ProgressionRule = {
                 this.id,
                 'switchEasier',
                 `통증이 있어서 다음 주는 ${josa(easier.name, '으로/로')} 가볍게 해요.`,
-                { switchTo: easier.id, stopped: true }
+                {
+                    switchTo: easier.id,
+                    stopped: true,
+                }
             )
         }
         return decision(
@@ -115,6 +122,20 @@ export const NotPerformedRule: ProgressionRule = {
     },
 }
 
+/** Only lighter doses this week (minimum sessions, tired days): no evidence either way. */
+export const AdjustedWeekRule: ProgressionRule = {
+    id: 'adjusted-week',
+    decide(ctx) {
+        if (ctx.metrics.expectedSets > 0) return undefined
+        return decision(
+            ctx,
+            this.id,
+            'hold',
+            '가볍게 한 주였어요. 같은 목표로 다시 해요.'
+        )
+    },
+}
+
 /** Plan adherence below 60 %: fix the schedule before raising anything. */
 export const ConsistencyGateRule: ProgressionRule = {
     id: 'consistency-gate',
@@ -129,7 +150,10 @@ export const ConsistencyGateRule: ProgressionRule = {
     },
 }
 
-/** After a recovery week that went well, go back to the goal before it. */
+/**
+ * After a recovery week, go back to the goal before it, but only when the body agrees:
+ * no pain signal and not exhausted (trial #2, M5). Otherwise one more recovery week.
+ */
 export const DeloadReturnRule: ProgressionRule = {
     id: 'deload-return',
     decide(ctx) {
@@ -137,19 +161,28 @@ export const DeloadReturnRule: ProgressionRule = {
             ctx.week.weekStart,
             ctx.policy.increaseWeeksBeforeDeload
         )
-        if (!before || ctx.metrics.completion < ctx.policy.holdBelow)
-            return undefined
+        if (!before) return undefined
+        const { light, rpe, completion } = ctx.metrics
+        const ready =
+            light !== 'yellow' &&
+            light !== 'red' &&
+            rpe < ctx.policy.hardRpe &&
+            completion >= ctx.policy.holdBelow
+        if (!ready)
+            return decision(ctx, this.id, 'hold', '회복 주간을 한 주 더 해요.')
         return decision(
             ctx,
             this.id,
             'restore',
             '회복 주간을 마쳤어요. 이전 목표로 돌아가요.',
-            { change: { sets: before.sets, target: before.target } }
+            {
+                change: { sets: before.sets, target: before.target },
+            }
         )
     },
 }
 
-/** Three increase weeks in a row: a recovery week at about 65 % of the volume. */
+/** Three increase weeks in a row: a recovery week at 60–70 % of the volume. */
 export const DeloadRule: ProgressionRule = {
     id: 'deload',
     decide(ctx) {
@@ -160,36 +193,47 @@ export const DeloadRule: ProgressionRule = {
             return undefined
         const { sets } = ctx.week.goal
         const keep = ctx.policy.deloadKeep
-        // Prefer fewer sets (same movement quality), then a smaller amount.
-        const fewerSets = Math.max(1, Math.round(sets * keep))
+        // Fewer sets when that lands within ±5 % of the target share (e.g. 3 → 2 sets);
+        // otherwise a smaller amount, so a 2-set goal is not halved (trial #2, m5).
+        const fewerSets = Math.round(sets * keep)
         const change: GoalChange =
-            sets > 1 && fewerSets < sets && fewerSets / sets <= keep + 0.1
+            fewerSets >= 1 && Math.abs(fewerSets / sets - keep) <= 0.05
                 ? { sets: fewerSets }
                 : {
                       target: Targets.withAmount(
                           ctx.week.goal.target,
-                          Math.max(1, Math.round(amountOf(ctx) * keep))
+                          Math.max(1, Math.round(ctx.week.goal.amount * keep))
                       ),
                   }
         return decision(ctx, this.id, 'deload', '회복 주간이에요.', { change })
     },
 }
 
-/** Under 80 % two weeks running on the same goal: −10 %. */
+/**
+ * Under 80 % on the days it was trained, two weeks running on the same goal: −10 %.
+ * The week before must also have been trained at full dose and not cut short by a
+ * schedule problem (trial #2, M3).
+ */
 export const UnderperformRule: ProgressionRule = {
     id: 'underperform',
     decide(ctx) {
-        const { holdBelow, underperformCut } = ctx.policy
+        const { holdBelow, underperformCut, consistencyMin } = ctx.policy
         const prev = ctx.previousMetrics
         if (
             ctx.metrics.completion >= holdBelow ||
             !prev ||
+            prev.expectedSets === 0 ||
             prev.completion >= holdBelow
+        )
+            return undefined
+        if (
+            ctx.previousAdherence !== undefined &&
+            ctx.previousAdherence < consistencyMin
         )
             return undefined
         if (!ctx.previous || !ctx.previous.goal.sameGoalAs(ctx.week.goal))
             return undefined
-        const amount = amountOf(ctx)
+        const amount = ctx.week.goal.amount
         const next = Math.max(
             1,
             Math.min(amount - 1, Math.round(amount * (1 - underperformCut)))
@@ -232,7 +276,11 @@ export const HoldRule: ProgressionRule = {
     },
 }
 
-/** At the rep (or time) cap: add a set, then switch to the harder variant at the floor. */
+/**
+ * At the rep (or time) cap: add a set, then switch to the harder variant at the floor.
+ * Aerobic work grows at most 10 % a week, so an added set lowers the amount to keep the
+ * weekly volume within the cap (trial #2, M6).
+ */
 export const RepCapRule: ProgressionRule = {
     id: 'rep-cap',
     decide(ctx) {
@@ -246,12 +294,37 @@ export const RepCapRule: ProgressionRule = {
             goal.amount < cap
         )
             return undefined
+        const unit = goal.target.type === 'reps' ? '횟수' : '시간'
         if (goal.sets < limits.maxSets) {
+            if (exercise.modality === 'aerobic') {
+                const sets = goal.sets + 1
+                const amount = Math.floor(
+                    ((1 + ctx.policy.aerobicWeeklyCap) *
+                        goal.sets *
+                        goal.amount) /
+                        sets
+                )
+                return decision(
+                    ctx,
+                    this.id,
+                    'addSet',
+                    `${unit} 상한에 닿았어요. 세트를 늘리고 한 세트는 조금 줄여요.`,
+                    {
+                        change: {
+                            sets,
+                            target: Targets.withAmount(
+                                goal.target,
+                                Math.max(1, amount)
+                            ),
+                        },
+                    }
+                )
+            }
             return decision(
                 ctx,
                 this.id,
                 'addSet',
-                `${goal.target.type === 'reps' ? '횟수' : '시간'} 상한에 닿았어요. 세트를 늘려요.`,
+                `${unit} 상한에 닿았어요. 세트를 늘려요.`,
                 { change: { sets: goal.sets + 1 } }
             )
         }
@@ -287,6 +360,22 @@ export const RepCapRule: ProgressionRule = {
     },
 }
 
+/**
+ * Timed step: +5 % (RPE 7–8) or +10 % (RPE ≤ 6), rounded *down* to 5 s when that stays
+ * within the band, never above +10 % and at least +1 s (trial #2, M6).
+ */
+export function nextSeconds(
+    amount: number,
+    step: number,
+    policy: ProgressionPolicy
+): number {
+    const ceiling = Math.floor(amount * (1 + policy.timeStepBig))
+    const raw = amount * (1 + step)
+    const rounded = Math.floor(raw / policy.timeRounding) * policy.timeRounding
+    const candidate = rounded > amount ? rounded : Math.ceil(raw)
+    return Math.min(ceiling, Math.max(amount + 1, candidate))
+}
+
 /** All sets met with room to spare and RPE ≤ 8: reps +1/+2, time +5–10 %. */
 export const IncreaseRule: ProgressionRule = {
     id: 'increase',
@@ -305,19 +394,19 @@ export const IncreaseRule: ProgressionRule = {
                 exercise.progression.repCap,
                 amount + (m.minSurplus >= 2 && m.rpe <= p.bigStepRpe ? 2 : 1)
             )
-            reason = `${goal.sets}세트 모두 여유 있게 달성했어요.`
+            reason = `${setsPhrase(goal.sets)} 여유 있게 달성했어요.`
         } else {
-            // Timed sets stop at the target, so RPE is the room-to-spare signal.
+            // Timed sets stop at the target, so a recorded RPE is the room-to-spare signal.
             if (!m.rpeKnown && m.rpe > p.bigStepRpe) return undefined
             const step = m.rpe <= p.bigStepRpe ? p.timeStepBig : p.timeStepSmall
-            const rounded =
-                Math.round((amount * (1 + step)) / p.timeRounding) *
-                p.timeRounding
             next = Math.min(
                 exercise.progression.timeCapSec,
-                Math.max(amount + 1, rounded)
+                nextSeconds(amount, step, p)
             )
-            reason = `${goal.sets}세트 모두 채웠어요.`
+            reason =
+                goal.sets > 1
+                    ? `${goal.sets}세트 모두 채웠어요.`
+                    : '목표 시간을 채웠어요.'
         }
         if (exercise.modality === 'aerobic') {
             const capped = Math.floor(amount * (1 + p.aerobicWeeklyCap))
@@ -341,12 +430,14 @@ export const DefaultHoldRule: ProgressionRule = {
 }
 
 /**
- * The spec's rule table in priority order. Safety first (pain), then not-performed and
- * schedule problems, recovery, cuts, holds, and only then increases.
+ * The spec's rule table in priority order. Safety first (pain), then weeks that say
+ * nothing about the goal (not done, only light doses), schedule problems, recovery,
+ * cuts, holds, and only then increases.
  */
 export const DEFAULT_RULES: readonly ProgressionRule[] = Object.freeze([
     PainRedRule,
     NotPerformedRule,
+    AdjustedWeekRule,
     ConsistencyGateRule,
     DeloadReturnRule,
     DeloadRule,
