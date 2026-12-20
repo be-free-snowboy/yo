@@ -1,10 +1,9 @@
 import type { PainAnswerResult } from '@yo/application'
 import type { ExerciseId } from '@yo/domain'
-import { Button, StatusBanner, TrafficLight, YoText, useTheme } from '@yo/ui'
+import { Button, Card, TrafficLight, YoText, useTheme } from '@yo/ui'
 import { useState } from 'react'
 import { View } from 'react-native'
 import { ChoiceChips } from '../../components/ChoiceChips'
-import { ErrorNotice } from '../../components/ErrorNotice'
 import { useYo } from '../../composition/YoProvider'
 import { ko } from '../../copy/ko'
 import { useAction } from '../../hooks/useAction'
@@ -54,10 +53,14 @@ export function PainFollowUp({
                 names={ko.summary.light}
             />
             {verdict.seekAdvice ? (
-                <StatusBanner
-                    tone="danger"
-                    message={`${ko.summary.seekAdvice}. ${ko.common.notMedicalAdvice}`}
-                />
+                <Card>
+                    <YoText variant="headline" color={theme.colors.tone.danger}>
+                        {ko.summary.seekAdvice}
+                    </YoText>
+                    <YoText variant="body" tone="secondary">
+                        {ko.common.notMedicalAdvice}
+                    </YoText>
+                </Card>
             ) : null}
             {asked ? (
                 <View style={{ gap: theme.spacing.md }}>
@@ -83,7 +86,6 @@ export function PainFollowUp({
                             )
                         }
                     />
-                    {action.error ? <ErrorNotice error={action.error} /> : null}
                     <Button
                         title={
                             painful.length > 0

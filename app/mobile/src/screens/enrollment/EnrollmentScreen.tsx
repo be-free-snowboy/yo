@@ -7,7 +7,6 @@ import {
     IconButton,
     ListRow,
     SegmentedControl,
-    StatusBanner,
     Stepper,
     YoText,
     useTheme,
@@ -18,6 +17,7 @@ import { StyleSheet, View } from 'react-native'
 import { PoseCameraView } from '../../adapters/pose'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { LoadingState } from '../../components/LoadingState'
+import { useScreenNotification } from '../../components/Notifications'
 import { Screen } from '../../components/Screen'
 import { useDevice, useYo } from '../../composition/YoProvider'
 import { ko } from '../../copy/ko'
@@ -169,6 +169,9 @@ function Enrollment({ summary }: { readonly summary: ExerciseSummary }) {
 
     const camera =
         step.kind === 'recordingReference' || step.kind === 'trialRunning'
+    useScreenNotification(
+        camera ? { message: ko.enrollment.recording, tone: 'info' } : undefined
+    )
 
     return (
         <Screen testID={`enrollment.${step.kind}`}>
@@ -183,7 +186,6 @@ function Enrollment({ summary }: { readonly summary: ExerciseSummary }) {
                 </YoText>
                 <CloseButton />
             </View>
-            {action.error ? <ErrorNotice error={action.error} /> : null}
             {camera ? (
                 <View
                     style={[styles.camera, { borderRadius: theme.radii.card }]}
@@ -192,12 +194,6 @@ function Enrollment({ summary }: { readonly summary: ExerciseSummary }) {
                         style={styles.fill}
                         testID="enrollment.camera"
                     />
-                    <View style={styles.overlay}>
-                        <StatusBanner
-                            tone="info"
-                            message={ko.enrollment.recording}
-                        />
-                    </View>
                 </View>
             ) : null}
             {step.kind === 'setup' ? (
@@ -295,12 +291,9 @@ function Enrollment({ summary }: { readonly summary: ExerciseSummary }) {
                     )}
                 >
                     <View style={{ gap: theme.spacing.md }}>
-                        <StatusBanner
-                            tone={
-                                step.result.draftToSave ? 'success' : 'warning'
-                            }
-                            message={EnrollmentFlow.adviceText(step.result)}
-                        />
+                        <YoText variant="body" tone="secondary">
+                            {EnrollmentFlow.adviceText(step.result)}
+                        </YoText>
                         {step.result.draftToSave ? (
                             <>
                                 <ListRow
@@ -347,11 +340,9 @@ function Enrollment({ summary }: { readonly summary: ExerciseSummary }) {
             ) : null}
             {step.kind === 'saved' ? (
                 <>
-                    <StatusBanner
-                        tone="success"
-                        message={ko.enrollment.saved}
-                        size="large"
-                    />
+                    <YoText variant="title2" accessibilityRole="header">
+                        {ko.enrollment.saved}
+                    </YoText>
                     <Button
                         title={ko.common.done}
                         size="large"
@@ -390,6 +381,5 @@ const styles = StyleSheet.create({
     end: { alignSelf: 'flex-end' },
     camera: { height: 360, overflow: 'hidden' },
     fill: { flex: 1 },
-    overlay: { position: 'absolute', top: 12, left: 12, right: 12 },
     center: { alignSelf: 'center' },
 })

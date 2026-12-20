@@ -1,4 +1,14 @@
-import { Card, Icon, IconButton, YoText, useMotion, useTheme } from '@yo/ui'
+import {
+    Card,
+    Icon,
+    IconButton,
+    YoText,
+    useMotion,
+    useTheme,
+    type IconName,
+    type Tone,
+} from '@yo/ui'
+import { useFocusEffect } from 'expo-router'
 import {
     createContext,
     useCallback,
@@ -18,17 +28,35 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { FullWindowOverlay } from 'react-native-screens'
 import { scheduleOnRN } from 'react-native-worklets'
+import { defined } from '../presentation/defined'
 import { ko } from '../copy/ko'
 
 const DISPLAY_MS = 4500
-const NotificationContext = createContext<((message: string) => void) | null>(
-    null
-)
 
-interface Notice {
-    readonly id: number
+export interface NotificationContent {
     readonly message: string
-    readonly dismissing: boolean
+    readonly tone: Tone
+    readonly detail?: string
+}
+
+type ShowNotification = (
+    content: NotificationContent,
+    lifetime?: 'timed' | 'while-focused'
+) => () => void
+
+const NotificationContext = createContext<ShowNotification | null>(null)
+
+interface Notice extends NotificationContent {
+    readonly id: number
+    readonly timed: boolean
+}
+
+const ICONS: Record<Tone, IconName> = {
+    neutral: 'exclamation',
+    info: 'exclamation',
+    success: 'check',
+    warning: 'exclamation',
+    danger: 'exclamation',
 }
 
 export function useNotification() {
@@ -38,55 +66,97 @@ export function useNotification() {
     return show
 }
 
-/** One transient confirmation at window level. A newer confirmation supersedes it. */
+/** Present a live status for the focused screen until that status changes. */
+export function useScreenNotification(content?: NotificationContent) {
+    const show = useNotification()
+    const { message, tone, detail } = content ?? {}
+    useFocusEffect(
+        useCallback(() => {
+            if (!message || !tone) return undefined
+            return show(
+                { message, tone, ...defined({ detail }) },
+                'while-focused'
+            )
+        }, [detail, message, show, tone])
+    )
+}
+
+/** Timed feedback can interrupt live status. Both are shown by this one host. */
 export function NotificationProvider({ children }: { children: ReactNode }) {
-    const [notice, setNotice] = useState<Notice>()
+    const [timed, setTimed] = useState<Notice>()
+    const [focused, setFocused] = useState<Notice>()
     const nextId = useRef(0)
-    const show = useCallback((message: string) => {
-        setNotice({ id: ++nextId.current, message, dismissing: false })
-    }, [])
     const dismiss = useCallback((id: number) => {
-        setNotice((current) =>
-            current?.id === id && !current.dismissing
-                ? { ...current, dismissing: true }
-                : current
-        )
+        setTimed((current) => (current?.id === id ? undefined : current))
+        setFocused((current) => (current?.id === id ? undefined : current))
     }, [])
-    const remove = useCallback((id: number) => {
-        setNotice((current) =>
-            current?.id === id && current.dismissing ? undefined : current
-        )
-    }, [])
+    const show = useCallback<ShowNotification>(
+        (content, lifetime = 'timed') => {
+            const notice = {
+                ...content,
+                id: ++nextId.current,
+                timed: lifetime === 'timed',
+            }
+            if (notice.timed) setTimed(notice)
+            else setFocused(notice)
+            return () => dismiss(notice.id)
+        },
+        [dismiss]
+    )
 
     return (
         <NotificationContext.Provider value={show}>
             <View style={styles.root}>
                 {children}
-                {notice ? (
-                    <NotificationOverlay
-                        notice={notice}
-                        dismiss={dismiss}
-                        remove={remove}
-                    />
-                ) : null}
+                <NotificationHost
+                    selected={timed ?? focused}
+                    dismiss={dismiss}
+                />
             </View>
         </NotificationContext.Provider>
     )
 }
 
+function NotificationHost({
+    selected,
+    dismiss,
+}: {
+    selected: Notice | undefined
+    dismiss: (id: number) => void
+}) {
+    const [displayed, setDisplayed] = useState<Notice>()
+    useEffect(() => {
+        if (!displayed && selected) setDisplayed(selected)
+    }, [displayed, selected])
+    const remove = useCallback((id: number) => {
+        setDisplayed((current) => (current?.id === id ? undefined : current))
+    }, [])
+
+    return displayed ? (
+        <NotificationOverlay
+            notice={displayed}
+            dismissing={displayed.id !== selected?.id}
+            dismiss={dismiss}
+            remove={remove}
+        />
+    ) : null
+}
+
 function NotificationOverlay({
     notice,
+    dismissing,
     dismiss,
     remove,
 }: {
     notice: Notice
+    dismissing: boolean
     dismiss: (id: number) => void
     remove: (id: number) => void
 }) {
     const theme = useTheme()
     const insets = useSafeAreaInsets()
     const motion = useMotion()
-    const { id, message, dismissing } = notice
+    const { id, message, detail, tone, timed } = notice
     const progress = useSharedValue(motion.reduced ? 1 : 0)
     const slide = motion.reduced ? 0 : theme.spacing.sm
     const animation = useAnimatedStyle(() => ({
@@ -115,6 +185,13 @@ function NotificationOverlay({
 
     useEffect(() => {
         if (dismissing) return
+        if (Platform.OS === 'ios') {
+            AccessibilityInfo.announceForAccessibilityWithOptions(
+                [message, detail].filter(Boolean).join('. '),
+                { queue: true }
+            )
+        }
+        if (!timed) return
         let active = true
         let timer: ReturnType<typeof setTimeout> | undefined
         const schedule = (duration: number) => {
@@ -126,18 +203,13 @@ function NotificationOverlay({
                 () => schedule(DISPLAY_MS)
             )
         } else {
-            if (Platform.OS === 'ios') {
-                AccessibilityInfo.announceForAccessibilityWithOptions(message, {
-                    queue: true,
-                })
-            }
             schedule(DISPLAY_MS)
         }
         return () => {
             active = false
             clearTimeout(timer)
         }
-    }, [id, message, dismissing, dismiss])
+    }, [id, message, detail, timed, dismissing, dismiss])
 
     const gutter = theme.spacing.lg
     const viewport = (
@@ -175,18 +247,28 @@ function NotificationOverlay({
                     ]}
                 >
                     <Icon
-                        name="check"
+                        name={ICONS[tone]}
                         size={20}
-                        color={theme.colors.tone.success}
+                        color={theme.colors.tone[tone]}
                     />
-                    <YoText
-                        variant="subheadline"
-                        numberOfLines={3}
-                        accessibilityLiveRegion="polite"
+                    <View
                         style={styles.message}
+                        testID="notification.content"
+                        accessibilityLiveRegion="polite"
                     >
-                        {message}
-                    </YoText>
+                        <YoText variant="subheadline" numberOfLines={3}>
+                            {message}
+                        </YoText>
+                        {detail ? (
+                            <YoText
+                                variant="caption"
+                                tone="secondary"
+                                numberOfLines={2}
+                            >
+                                {detail}
+                            </YoText>
+                        ) : null}
+                    </View>
                     <IconButton
                         icon="close"
                         variant="plain"
@@ -211,7 +293,12 @@ function NotificationOverlay({
 const styles = StyleSheet.create({
     root: { flex: 1 },
     viewport: { position: 'absolute', zIndex: 1, alignItems: 'center' },
-    notice: { width: '100%', maxWidth: 480, maxHeight: '100%' },
+    notice: {
+        width: '100%',
+        maxWidth: 480,
+        maxHeight: '100%',
+        overflow: 'hidden',
+    },
     card: {
         flexDirection: 'row',
         alignItems: 'center',

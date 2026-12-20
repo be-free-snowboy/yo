@@ -79,7 +79,6 @@ export function SettingsScreen() {
 
     return (
         <Screen testID="settings.screen">
-            {action.error ? <ErrorNotice error={action.error} /> : null}
             <InsetGroupedList header={ko.settings.workout}>
                 <ListRow
                     title={ko.settings.voice}

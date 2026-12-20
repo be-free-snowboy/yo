@@ -99,6 +99,16 @@ describe('설정', () => {
         confirmAlerts()
         await fireEvent.press(screen.getByTestId('backup.import'))
         expect(await screen.findByText('파일을 고르지 않았어요.')).toBeTruthy()
+        expect(
+            within(screen.getByTestId('notification')).getByText(
+                '파일을 고르지 않았어요.'
+            )
+        ).toBeOnTheScreen()
+        expect(
+            within(screen.getByTestId('backup.screen')).queryByText(
+                '파일을 고르지 않았어요.'
+            )
+        ).toBeNull()
         expect(screen.getByText('backup.cancelled')).toBeTruthy()
 
         t.backupFiles.nextPick = '{"format":"yo-backup","version":2}'

@@ -1,5 +1,4 @@
-import { Button, StatusBanner, YoText, useTheme } from '@yo/ui'
-import { View } from 'react-native'
+import { Button, Card, YoText } from '@yo/ui'
 import { defined } from '../presentation/defined'
 import { errorMessage } from '../copy/error-copy'
 import { ko } from '../copy/ko'
@@ -11,12 +10,13 @@ export interface ErrorNoticeProps {
     readonly testID?: string
 }
 
-/** A use case's `Err` in Korean, with its stable code (for support) and an optional retry. */
+/** Recovery content for a screen that could not load. */
 export function ErrorNotice({ error, onRetry, testID }: ErrorNoticeProps) {
-    const theme = useTheme()
     return (
-        <View style={{ gap: theme.spacing.sm }} {...defined({ testID })}>
-            <StatusBanner tone="danger" message={errorMessage(error)} />
+        <Card {...defined({ testID })}>
+            <YoText variant="headline" accessibilityRole="header">
+                {errorMessage(error)}
+            </YoText>
             <YoText
                 variant="caption"
                 tone="tertiary"
@@ -31,6 +31,6 @@ export function ErrorNotice({ error, onRetry, testID }: ErrorNoticeProps) {
                     onPress={onRetry}
                 />
             ) : null}
-        </View>
+        </Card>
     )
 }

@@ -30,7 +30,7 @@ export interface CounterModel {
     /** Taps count reps (manual set, starter needing its trial, or the camera fell back). */
     readonly tapToCount: boolean
     readonly paused: boolean
-    /** A movement the camera did not count, just now: shown by the ±1 (trial #5, P8). */
+    /** Feedback for a movement the camera just did not count (trial #5, P8). */
     readonly rejectedNotice?: string
 }
 

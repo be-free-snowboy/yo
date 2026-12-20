@@ -4,7 +4,6 @@ import { useRouter } from 'expo-router'
 import { useState } from 'react'
 import { View } from 'react-native'
 import { ChoiceChips } from '../../components/ChoiceChips'
-import { ErrorNotice } from '../../components/ErrorNotice'
 import { GoalEditor, type GoalValues } from '../../components/GoalEditor'
 import { Screen } from '../../components/Screen'
 import { TextField } from '../../components/TextField'
@@ -62,7 +61,6 @@ export function NewExerciseScreen() {
             <YoText variant="title1" rounded accessibilityRole="header">
                 {ko.newExercise.title}
             </YoText>
-            {action.error ? <ErrorNotice error={action.error} /> : null}
             <TextField
                 label={ko.newExercise.name}
                 value={name}

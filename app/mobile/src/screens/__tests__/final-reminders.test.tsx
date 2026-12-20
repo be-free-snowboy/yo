@@ -5,6 +5,8 @@ import { AppState, Text } from 'react-native'
 import { StartupEffects } from '../../composition/StartupEffects'
 import { createTestContainer, providersFor } from '../../testing/test-container'
 
+jest.mock('expo-notifications', () => ({ setNotificationHandler: jest.fn() }))
+
 /**
  * Final trial, F6: action-plan reminders are planned two weeks ahead. They were
  * re-planned only on a cold launch, so an app the OS kept suspended for two weeks ran

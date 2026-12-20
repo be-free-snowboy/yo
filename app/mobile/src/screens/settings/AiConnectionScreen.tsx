@@ -5,14 +5,7 @@ import {
 } from '@yo/application'
 import { ANTHROPIC_DEFAULT_MODEL } from '@yo/ai'
 import { Result } from '@yo/domain'
-import {
-    Button,
-    Card,
-    SegmentedControl,
-    StatusBanner,
-    YoText,
-    useTheme,
-} from '@yo/ui'
+import { Button, Card, SegmentedControl, YoText, useTheme } from '@yo/ui'
 import { useState } from 'react'
 import { View } from 'react-native'
 import { ErrorNotice } from '../../components/ErrorNotice'
@@ -96,7 +89,6 @@ function AiConnectionContent({
             <YoText variant="body" tone="secondary">
                 {ko.ai.subtitle}
             </YoText>
-            {action.error ? <ErrorNotice error={action.error} /> : null}
             {connection.connected && connection.provider ? (
                 <Card title={ko.ai.connected} testID="ai.connected">
                     <View style={{ gap: theme.spacing.md }}>
@@ -114,7 +106,7 @@ function AiConnectionContent({
                 </Card>
             ) : (
                 <>
-                    <StatusBanner tone="info" message={ko.ai.notConnected} />
+                    <YoText variant="headline">{ko.ai.notConnected}</YoText>
                     {app.connectOpenRouter ? (
                         <Card title={ko.ai.openRouter}>
                             <View style={{ gap: theme.spacing.md }}>

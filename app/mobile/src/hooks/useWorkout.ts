@@ -2,7 +2,9 @@ import type { WorkoutView } from '@yo/application'
 import type { DomainError, Result } from '@yo/domain'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState } from 'react-native'
+import { useNotification } from '../components/Notifications'
 import { useYo } from '../composition/YoProvider'
+import { errorNotification } from '../copy/error-copy'
 import type { ActivePhase } from '../presentation/workout-model'
 import { settle, type ShownError } from './outcome'
 
@@ -13,7 +15,6 @@ export interface WorkoutHandle {
     readonly view: WorkoutView | undefined
     /** The phase before a pause (the view only says "paused"). */
     readonly lastActive: ActivePhase | undefined
-    readonly error: ShownError | undefined
     completeSet(): void
     adjust(delta: 1 | -1): void
     tap(): void
@@ -36,10 +37,12 @@ export interface WorkoutHandle {
  */
 export function useWorkout(): WorkoutHandle {
     const workout = useYo().workout
+    const notify = useNotification()
     const [view, setView] = useState<WorkoutView | undefined>(() =>
         workout.view()
     )
-    const [error, setError] = useState<ShownError | undefined>(undefined)
+    const mounted = useRef(false)
+    const reported = useRef<string>(undefined)
     const lastActive = useRef<ActivePhase | undefined>(undefined)
     if (
         view &&
@@ -49,31 +52,39 @@ export function useWorkout(): WorkoutHandle {
     )
         lastActive.current = view.phase
 
-    useEffect(
-        () =>
-            workout.subscribe((change) => {
-                if (change.type === 'view') setView(change.view)
-                else
-                    setError({
-                        code: 'workout.background',
-                        message: String(change.error),
-                    })
-            }),
-        [workout]
+    const report = useCallback(
+        (error: Pick<ShownError, 'code'>) => {
+            if (!mounted.current || reported.current === error.code) return
+            reported.current = error.code
+            notify(errorNotification(error))
+        },
+        [notify]
     )
+    useEffect(() => {
+        mounted.current = true
+        const unsubscribe = workout.subscribe((change) => {
+            if (change.type === 'view') setView(change.view)
+            else report({ code: 'workout.background' })
+        })
+        return () => {
+            mounted.current = false
+            unsubscribe()
+        }
+    }, [report, workout])
 
     const apply = useCallback(
         (run: () => Promise<Result<WorkoutView, DomainError>>) => {
             void settle(run).then((settled) => {
+                if (!mounted.current) return
                 if (settled.ok) {
+                    reported.current = undefined
                     setView(settled.value)
-                    setError(undefined)
                 } else if (settled.error.code !== 'workout.not_counting') {
-                    setError(settled.error)
+                    report(settled.error)
                 }
             })
         },
-        []
+        [report]
     )
 
     const ticking =
@@ -98,7 +109,6 @@ export function useWorkout(): WorkoutHandle {
     return {
         view,
         lastActive: lastActive.current,
-        error,
         completeSet: () => apply(() => workout.completeSet()),
         adjust: (delta) => apply(() => workout.adjust(delta)),
         tap: () => apply(() => workout.tap()),

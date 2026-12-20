@@ -6,10 +6,11 @@ import {
     scheduleNotificationAsync,
     setNotificationChannelAsync,
 } from 'expo-notifications'
-import { NotificationChannels } from '../notifications/notification-channels'
+import {
+    NotificationChannels,
+    ONGOING_NOTIFICATION_ID,
+} from '../notifications/notification-channels'
 import { toWorkoutActivityProps } from './workout-activity-props'
-
-const ID = 'yo.live-activity'
 
 /**
  * Android's lock-screen state: an ongoing (non-dismissable), silent notification that is
@@ -38,7 +39,9 @@ export class AndroidOngoingNotification implements LiveActivity {
     }
 
     async end(state?: LockScreenState): Promise<void> {
-        await dismissNotificationAsync(ID).catch(() => undefined)
+        await dismissNotificationAsync(ONGOING_NOTIFICATION_ID).catch(
+            () => undefined
+        )
         if (state) await this.post(state, false)
     }
 
@@ -61,7 +64,7 @@ export class AndroidOngoingNotification implements LiveActivity {
                   ? ` · ${props.staticTime} 남음`
                   : ''
         await scheduleNotificationAsync({
-            identifier: ID,
+            identifier: ONGOING_NOTIFICATION_ID,
             content: {
                 title: `${props.title} · ${props.progressText}`,
                 body: `${props.phaseLabel} · ${props.subtitle}${until}`,

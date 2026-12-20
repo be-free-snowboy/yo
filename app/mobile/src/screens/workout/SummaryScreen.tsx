@@ -4,7 +4,6 @@ import { Button, Card, StatTile, YoText, useTheme } from '@yo/ui'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { ErrorNotice } from '../../components/ErrorNotice'
 import { InvalidRoute } from '../../components/InvalidRoute'
 import { ScaleChoice } from '../../components/ScaleChoice'
 import { Screen } from '../../components/Screen'
@@ -157,7 +156,6 @@ function Summary({ sessionId }: { readonly sessionId: SessionId }) {
                     </YoText>
                 </>
             )}
-            {action.error ? <ErrorNotice error={action.error} /> : null}
         </Screen>
     )
 }

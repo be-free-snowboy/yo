@@ -7,7 +7,6 @@ import {
     usePoseCameraPermission,
     usePoseCameraState,
 } from '../../adapters/pose'
-import { ErrorNotice } from '../../components/ErrorNotice'
 import { LoadingState } from '../../components/LoadingState'
 import { useYo } from '../../composition/YoProvider'
 import { ko } from '../../copy/ko'
@@ -135,11 +134,6 @@ export function WorkoutScreen() {
                     testID="workout.end"
                 />
             </View>
-            {workout.error ? (
-                <View style={{ paddingHorizontal: theme.spacing.lg }}>
-                    <ErrorNotice error={workout.error} />
-                </View>
-            ) : null}
             {needsPermission ? (
                 <CameraPermissionPrompt
                     permission={permission}

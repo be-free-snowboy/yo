@@ -10,7 +10,6 @@ jest.mock('expo-notifications', () => ({
     requestPermissionsAsync: jest.fn(),
     scheduleNotificationAsync: jest.fn(async () => 'id'),
     setNotificationChannelAsync: jest.fn(async () => null),
-    setNotificationHandler: jest.fn(),
 }))
 
 const mocked = jest.mocked(Notifications)
@@ -81,18 +80,5 @@ describe('ExpoNotificationScheduler', () => {
             { id: 'x', at: 1, title: 't', body: 'b' },
         ])
         expect(mocked.scheduleNotificationAsync).not.toHaveBeenCalled()
-    })
-
-    it('hides set-end alerts in the foreground (the voice cue says it) but shows reminders', async () => {
-        ExpoNotificationScheduler.configureForeground()
-        const handler = mocked.setNotificationHandler.mock.calls[0]?.[0]
-        const present = (identifier: string) =>
-            handler?.handleNotification({ request: { identifier } } as never)
-        await expect(present('yo.phase-end.0.0.work')).resolves.toMatchObject({
-            shouldShowBanner: false,
-        })
-        await expect(present('yo.action-plan.x')).resolves.toMatchObject({
-            shouldShowBanner: true,
-        })
     })
 })

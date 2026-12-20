@@ -88,6 +88,14 @@ export function errorMessage(error: Pick<DomainError, 'code'>): string {
     return family ? family[1] : GENERIC_ERROR
 }
 
+export function errorNotification(error: Pick<DomainError, 'code'>) {
+    return {
+        tone: 'danger' as const,
+        message: errorMessage(error),
+        detail: error.code,
+    }
+}
+
 /** An unexpected exception (a bug or a platform failure) as a displayable error. */
 export function unexpectedError(
     cause: unknown

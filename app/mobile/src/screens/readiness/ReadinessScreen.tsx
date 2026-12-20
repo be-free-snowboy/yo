@@ -1,17 +1,9 @@
 import type { ReadinessDraft } from '@yo/ui'
-import {
-    Button,
-    Card,
-    ReadinessPicker,
-    StatusBanner,
-    YoText,
-    useTheme,
-} from '@yo/ui'
+import { Button, Card, ReadinessPicker, YoText, useTheme } from '@yo/ui'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { Weekdays } from '@yo/domain'
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { ErrorNotice } from '../../components/ErrorNotice'
 import { Screen } from '../../components/Screen'
 import { useDevice, useYo } from '../../composition/YoProvider'
 import { ko } from '../../copy/ko'
@@ -141,20 +133,23 @@ export function ReadinessScreen() {
                     setModel(undefined)
                 }}
             />
-            {check.error ? <ErrorNotice error={check.error} /> : null}
-            {start.error ? <ErrorNotice error={start.error} /> : null}
             {model ? (
                 <View
                     style={{ gap: theme.spacing.md }}
                     testID="readiness.result"
                 >
-                    <StatusBanner
-                        tone={model.tone}
-                        message={`${model.headline} · ${model.reason}`}
-                    />
                     <Card
                         title={`${ko.readiness.adjusted} · ${model.estimatedLabel}`}
                     >
+                        <YoText
+                            variant="headline"
+                            color={theme.colors.tone[model.tone]}
+                        >
+                            {model.headline}
+                        </YoText>
+                        <YoText variant="body" tone="secondary">
+                            {model.reason}
+                        </YoText>
                         {model.rows.map((row) => (
                             <View
                                 key={row.key}

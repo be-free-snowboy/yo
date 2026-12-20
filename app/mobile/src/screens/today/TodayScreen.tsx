@@ -1,12 +1,4 @@
-import {
-    Button,
-    Card,
-    EmptyState,
-    PillBadge,
-    StatusBanner,
-    YoText,
-    useTheme,
-} from '@yo/ui'
+import { Button, Card, EmptyState, PillBadge, YoText, useTheme } from '@yo/ui'
 import { Redirect, useRouter } from 'expo-router'
 import { StyleSheet, View } from 'react-native'
 import { ErrorNotice } from '../../components/ErrorNotice'
@@ -139,7 +131,6 @@ function TodayContent({
             <YoText variant="subheadline" tone="secondary">
                 {model.dateLabel}
             </YoText>
-            {action.error ? <ErrorNotice error={action.error} /> : null}
             {model.unfinishedSessionId ? (
                 <Card title={ko.today.unfinished}>
                     <YoText variant="subheadline" tone="secondary">
@@ -218,17 +209,22 @@ function TodayContent({
                 </Card>
             ) : null}
             {model.painPaused ? (
-                <StatusBanner
-                    tone="danger"
-                    message={`${model.painPaused}. ${ko.common.notMedicalAdvice}`}
-                    testID="today.painPaused"
-                />
+                <Card testID="today.painPaused">
+                    <YoText variant="headline" color={theme.colors.tone.danger}>
+                        {model.painPaused}
+                    </YoText>
+                    <YoText variant="body" tone="secondary">
+                        {ko.common.notMedicalAdvice}
+                    </YoText>
+                </Card>
             ) : null}
             {model.rings ? (
                 <RingSummary title={ko.today.weekRings} values={model.rings} />
             ) : null}
             {model.trainedToday ? (
-                <StatusBanner tone="success" message={ko.today.trainedToday} />
+                <YoText variant="headline" color={theme.colors.tone.success}>
+                    {ko.today.trainedToday}
+                </YoText>
             ) : null}
             {hasWork ? (
                 <View style={{ gap: theme.spacing.md }}>

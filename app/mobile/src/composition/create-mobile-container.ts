@@ -37,7 +37,6 @@ import type { YoContainer } from './container'
 export async function createMobileContainer(): Promise<
     Result<YoContainer, DomainError>
 > {
-    ExpoNotificationScheduler.configureForeground()
     const opened = await openYoDatabase()
     if (!opened.ok) return Result.err(opened.error)
     const { db } = opened.value

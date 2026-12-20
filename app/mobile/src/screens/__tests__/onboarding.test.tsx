@@ -5,6 +5,7 @@ import {
     waitFor,
 } from 'expo-router/testing-library'
 import { Stack } from 'expo-router'
+import { ko } from '../../copy/ko'
 import { createTestContainer, providersFor } from '../../testing/test-container'
 import { OnboardingScreen } from '../onboarding/OnboardingScreen'
 import { TodayScreen } from '../today/TodayScreen'
@@ -73,6 +74,9 @@ describe('처음 시작 → 오늘', () => {
         await fireEvent.press(screen.getByText('첫 주 플랜 만들기'))
 
         // Disabled: the tap does nothing, and nothing is saved.
+        expect(
+            screen.getByText(ko.onboarding.notice).props.numberOfLines
+        ).toBeUndefined()
         expect(screen.getByTestId('onboarding.create')).toBeDisabled()
         expect(await t.repos.profile.get()).toBeUndefined()
 

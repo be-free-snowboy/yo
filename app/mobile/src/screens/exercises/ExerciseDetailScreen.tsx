@@ -18,7 +18,6 @@ import { Alert, View } from 'react-native'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { GoalEditor } from '../../components/GoalEditor'
 import { LoadingState } from '../../components/LoadingState'
-import { useNotification } from '../../components/Notifications'
 import { Screen } from '../../components/Screen'
 import { useYo } from '../../composition/YoProvider'
 import { ko } from '../../copy/ko'
@@ -73,7 +72,6 @@ function Detail({
     const router = useRouter()
     const theme = useTheme()
     const action = useAction()
-    const showNotification = useNotification()
     const tile = toExerciseTile(summary)
     const goal = summary.goal
     const weeks = progress?.trend.weeks ?? []
@@ -85,21 +83,20 @@ function Detail({
         restSec?: number
     }) =>
         void action
-            .run(() =>
-                app.editGoal.execute({
-                    exerciseId: summary.exercise.id,
-                    sets: values.sets,
-                    target: values.target,
-                    ...(values.restSec !== undefined
-                        ? { restSec: values.restSec }
-                        : {}),
-                })
+            .run(
+                () =>
+                    app.editGoal.execute({
+                        exerciseId: summary.exercise.id,
+                        sets: values.sets,
+                        target: values.target,
+                        ...(values.restSec !== undefined
+                            ? { restSec: values.restSec }
+                            : {}),
+                    }),
+                { successMessage: ko.exercises.goalSaved }
             )
             .then((done) => {
-                if (done?.ok) {
-                    showNotification(ko.exercises.goalSaved)
-                    reload()
-                }
+                if (done?.ok) reload()
             })
     const archive = () =>
         Alert.alert(ko.exercises.archive, ko.exercises.archiveHint, [
@@ -129,7 +126,6 @@ function Detail({
                 </YoText>
                 <PillBadge label={tile.status.label} tone={tile.status.tone} />
             </View>
-            {action.error ? <ErrorNotice error={action.error} /> : null}
             {goal ? (
                 <Card
                     title={`${ko.exercises.goal} · ${formatDose(goal.sets, goal.target)}`}

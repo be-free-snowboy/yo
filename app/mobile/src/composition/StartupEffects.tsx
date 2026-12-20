@@ -1,6 +1,8 @@
 import { useRouter } from 'expo-router'
 import { useEffect } from 'react'
 import { AppState } from 'react-native'
+import { subscribeToForegroundNotifications } from '../adapters/notifications/foreground-notifications'
+import { useNotification } from '../components/Notifications'
 import { Routes } from '../navigation/routes'
 import { useYo } from './YoProvider'
 
@@ -16,6 +18,8 @@ import { useYo } from './YoProvider'
 export function StartupEffects() {
     const app = useYo()
     const router = useRouter()
+    const notify = useNotification()
+    useEffect(() => subscribeToForegroundNotifications(notify), [notify])
     useEffect(() => {
         void app.rescheduleReminders.execute().catch(() => undefined)
         void app.workout

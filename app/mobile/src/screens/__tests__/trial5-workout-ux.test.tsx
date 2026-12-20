@@ -72,7 +72,7 @@ const flatStyle = (testID: string) =>
     }
 
 describe('trial #5 P8 — a rep the camera did not count', () => {
-    it('says so by the ±1 for about 4 s, and +1 takes it', async () => {
+    it('shows a missed rep above the workout, and +1 clears it', async () => {
         const t = await cameraWorkout()
         expect(await screen.findByTestId('workout.camera')).toBeTruthy()
         const t0 = t.clock.now()
@@ -88,9 +88,19 @@ describe('trial #5 P8 — a rep the camera did not count', () => {
         expect(
             await screen.findByText('세지 않은 1회가 있어요 · 맞으면 +1')
         ).toBeTruthy()
+        expect(
+            within(screen.getByTestId('notification')).getByText(
+                '세지 않은 1회가 있어요 · 맞으면 +1'
+            )
+        ).toBeOnTheScreen()
+        expect(
+            within(screen.getByTestId('workout.camera')).queryByText(
+                '세지 않은 1회가 있어요 · 맞으면 +1'
+            )
+        ).toBeNull()
         await fireEvent.press(screen.getByLabelText('1회 더하기'))
         await waitFor(() =>
-            expect(screen.queryByTestId('workout.rejected')).toBeNull()
+            expect(screen.queryByText(/세지 않은 1회/)).toBeNull()
         )
         expect(t.app.workout.view()?.count).toBe(3)
     })
@@ -107,14 +117,40 @@ describe('trial #5 P8 — a rep the camera did not count', () => {
                 .still(300)
                 .frames(t.clock.now())
         )
-        expect(await screen.findByTestId('workout.rejected')).toBeTruthy()
+        expect(await screen.findByText(/세지 않은 1회/)).toBeTruthy()
         t.clock.advance(3_000)
         await runTicks()
-        expect(screen.getByTestId('workout.rejected')).toBeTruthy()
+        expect(screen.getByText(/세지 않은 1회/)).toBeTruthy()
         t.clock.advance(1_000)
         await runTicks()
-        expect(screen.queryByTestId('workout.rejected')).toBeNull()
+        expect(screen.queryByText(/세지 않은 1회/)).toBeNull()
     })
+})
+
+it('shows repeated runtime failures once without moving the camera controls', async () => {
+    const t = await cameraWorkout()
+    await screen.findByTestId('workout.camera')
+    jest.spyOn(t.app.workout, 'tick').mockRejectedValue(
+        new Error('timing failed')
+    )
+
+    await runTicks()
+    expect(
+        within(screen.getByTestId('notification')).getByText('app.unexpected')
+    ).toBeOnTheScreen()
+    expect(
+        within(screen.getByTestId('workout.camera')).queryByText(
+            'app.unexpected'
+        )
+    ).toBeNull()
+    expect(screen.getByTestId('workout.complete')).toBeOnTheScreen()
+
+    for (let i = 0; i < 16; i++) await runTicks()
+    expect(screen.queryByText('app.unexpected')).toBeNull()
+    expect(
+        within(screen.getByTestId('notification')).getByText('인식 중')
+    ).toBeOnTheScreen()
+    expect(screen.getByTestId('workout.complete')).toBeOnTheScreen()
 })
 
 describe('trial #5 P9 — camera access asked in front of the run screen', () => {

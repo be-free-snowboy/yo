@@ -9,7 +9,6 @@ import {
     requestPermissionsAsync,
     scheduleNotificationAsync,
     setNotificationChannelAsync,
-    setNotificationHandler,
 } from 'expo-notifications'
 import { Platform } from 'react-native'
 import { NotificationChannels } from './notification-channels'
@@ -22,27 +21,10 @@ import { NotificationChannels } from './notification-channels'
  *   (`yo.phase-end…`, `yo.action-plan…`) without touching the others.
  * - Permission is asked once, the first time something is scheduled; a refusal means
  *   the notifications are skipped (voice cues still run while the app lives).
- * - In the foreground, set-end alerts are not shown: the voice cue already says it.
  */
 export class ExpoNotificationScheduler implements NotificationScheduler {
     private permission: Promise<boolean> | undefined
     private channels: Promise<void> | undefined
-
-    /** Foreground presentation; call once at start-up. */
-    static configureForeground(): void {
-        setNotificationHandler({
-            handleNotification: async (notification) => {
-                const id = notification.request.identifier
-                const show = !id.startsWith(PHASE_END_ID_PREFIX)
-                return {
-                    shouldShowBanner: show,
-                    shouldShowList: show,
-                    shouldPlaySound: show,
-                    shouldSetBadge: false,
-                }
-            },
-        })
-    }
 
     async schedule(notifications: readonly LocalNotification[]): Promise<void> {
         if (notifications.length === 0 || !(await this.allowed())) return

@@ -1,13 +1,5 @@
 import type { ReviewDecision, ReviewProposal } from '@yo/application'
-import {
-    Button,
-    Card,
-    EmptyState,
-    PillBadge,
-    StatusBanner,
-    YoText,
-    useTheme,
-} from '@yo/ui'
+import { Button, Card, EmptyState, PillBadge, YoText, useTheme } from '@yo/ui'
 import { useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
@@ -118,13 +110,15 @@ function ReviewContent({
             })
     const saveEdit = (row: DiffRow, sets: number, target: DiffRow['goal']) =>
         void action
-            .run(() =>
-                app.editGoal.execute({
-                    exerciseId: row.exerciseId,
-                    sets,
-                    ...(target ? { target: target.target } : {}),
-                    effectiveFrom: proposal.weekStart,
-                })
+            .run(
+                () =>
+                    app.editGoal.execute({
+                        exerciseId: row.exerciseId,
+                        sets,
+                        ...(target ? { target: target.target } : {}),
+                        effectiveFrom: proposal.weekStart,
+                    }),
+                { successMessage: ko.exercises.goalSaved }
             )
             .then((done) => {
                 if (done?.ok) {
@@ -134,7 +128,9 @@ function ReviewContent({
             })
     const exportBackup = () =>
         void action
-            .run(() => app.exportBackup.execute({}))
+            .run(() => app.exportBackup.execute({}), {
+                successMessage: ({ file }) => ko.backup.exported(file.fileName),
+            })
             .then((done) => {
                 if (done?.ok) router.back()
             })
@@ -162,15 +158,12 @@ function ReviewContent({
                     </>
                 }
             >
-                <StatusBanner
-                    tone="success"
-                    message={ko.review.accepted}
-                    size="large"
-                />
+                <YoText variant="title1" rounded accessibilityRole="header">
+                    {ko.review.accepted}
+                </YoText>
                 <YoText variant="body" tone="secondary">
                     {ko.review.backupOffer}
                 </YoText>
-                {action.error ? <ErrorNotice error={action.error} /> : null}
             </Screen>
         )
 
@@ -207,12 +200,15 @@ function ReviewContent({
                     {`${model.weekLabel} · ${model.source}`}
                 </YoText>
             </View>
-            {action.error ? <ErrorNotice error={action.error} /> : null}
             {model.restart ? (
-                <StatusBanner tone="warning" message={model.restart} />
+                <YoText variant="body" color={theme.colors.tone.warning}>
+                    {model.restart}
+                </YoText>
             ) : null}
             {model.startsNow ? (
-                <StatusBanner tone="info" message={ko.review.restartWeek} />
+                <YoText variant="body" tone="secondary">
+                    {ko.review.restartWeek}
+                </YoText>
             ) : null}
             <RingSummary title={model.adherence} values={model.rings} />
             <Card title={ko.report.feedback}>

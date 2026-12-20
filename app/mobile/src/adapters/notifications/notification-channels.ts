@@ -10,3 +10,5 @@ export const NotificationChannels = {
 } as const
 
 export type NotificationChannelKey = keyof typeof NotificationChannels
+
+export const ONGOING_NOTIFICATION_ID = 'yo.live-activity'

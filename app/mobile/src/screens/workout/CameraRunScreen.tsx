@@ -3,13 +3,13 @@ import {
     Button,
     RepAdjuster,
     ScalePressable,
-    StatusBanner,
     YoText,
     useLongPressGesture,
     useTheme,
 } from '@yo/ui'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { PoseCameraView } from '../../adapters/pose'
+import { useScreenNotification } from '../../components/Notifications'
 import { ko } from '../../copy/ko'
 import type { WorkoutHandle } from '../../hooks/useWorkout'
 import type { CounterModel } from '../../presentation/workout-model'
@@ -19,9 +19,8 @@ import type { CounterModel } from '../../presentation/workout-model'
  * screen high, set m/n and the tracking status (인식 중 · 몸이 화면 밖 · 속도 부족). Reps
  * are counted hands-free; the big −/+ fix a miscount. When counting is by hand (no
  * calibrated template yet, or the camera fell back) the whole count area is one tap
- * target. Long-press anywhere pauses, a double long press skips. A movement the camera
- * did not count shows by the ±1 for a few seconds, so a real rep is one tap away
- * (trial #5, P8).
+ * target. Long-press anywhere pauses, a double long press skips. Tracking and
+ * missed-rep feedback are shown above the workout while the feedback is current.
  */
 export function CameraRunScreen({
     model,
@@ -31,6 +30,13 @@ export function CameraRunScreen({
     readonly workout: WorkoutHandle
 }) {
     const theme = useTheme()
+    useScreenNotification(
+        model.paused
+            ? undefined
+            : model.rejectedNotice
+              ? { message: model.rejectedNotice, tone: 'info' }
+              : model.status
+    )
     const onLongPress = useLongPressGesture({
         onLongPress: workout.togglePause,
         onDoubleLongPress: workout.skip,
@@ -92,22 +98,10 @@ export function CameraRunScreen({
                         {model.setLabel}
                     </YoText>
                 ) : null}
-            </View>
-            <View
-                style={[styles.status, { paddingHorizontal: theme.spacing.lg }]}
-            >
                 {model.paused ? (
-                    <StatusBanner
-                        tone="neutral"
-                        message={ko.workout.paused}
-                        size="large"
-                    />
-                ) : model.status ? (
-                    <StatusBanner
-                        tone={model.status.tone}
-                        message={model.status.message}
-                        size="large"
-                    />
+                    <YoText variant="footnote" tone="secondary">
+                        {ko.workout.paused}
+                    </YoText>
                 ) : null}
             </View>
             <View style={styles.center}>
@@ -138,15 +132,6 @@ export function CameraRunScreen({
                 )}
             </View>
             <View style={{ padding: theme.spacing.lg, gap: theme.spacing.lg }}>
-                {model.rejectedNotice ? (
-                    <StatusBanner
-                        tone="info"
-                        icon="plus"
-                        size="regular"
-                        message={model.rejectedNotice}
-                        testID="workout.rejected"
-                    />
-                ) : null}
                 <RepAdjuster
                     onAdjust={workout.adjust}
                     canDecrement={model.count > 0}
@@ -173,7 +158,6 @@ const styles = StyleSheet.create({
     fill: { flex: 1 },
     camera: { ...StyleSheet.absoluteFill, opacity: 0.55 },
     title: { alignItems: 'center', paddingTop: 8 },
-    status: { minHeight: 56, justifyContent: 'center' },
     center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
     tapArea: {
         alignSelf: 'stretch',

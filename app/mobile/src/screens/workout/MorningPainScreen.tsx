@@ -3,7 +3,6 @@ import { parseId, type SessionId } from '@yo/domain'
 import { Button, Stepper, YoText } from '@yo/ui'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
-import { ErrorNotice } from '../../components/ErrorNotice'
 import { InvalidRoute } from '../../components/InvalidRoute'
 import { Screen } from '../../components/Screen'
 import { useYo } from '../../composition/YoProvider'
@@ -84,7 +83,6 @@ function MorningPain({ sessionId }: { readonly sessionId: SessionId }) {
                     />
                 </Question>
             )}
-            {action.error ? <ErrorNotice error={action.error} /> : null}
         </Screen>
     )
 }

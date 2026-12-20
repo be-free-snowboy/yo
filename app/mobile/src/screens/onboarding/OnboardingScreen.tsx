@@ -1,10 +1,9 @@
 import { BODY_AREAS, EQUIPMENT, WEEKDAYS } from '@yo/domain'
-import { Button, StatusBanner, YoText, useTheme } from '@yo/ui'
+import { Button, YoText, useTheme } from '@yo/ui'
 import { useRouter } from 'expo-router'
 import { useState } from 'react'
 import { View } from 'react-native'
 import { ChoiceChips } from '../../components/ChoiceChips'
-import { ErrorNotice } from '../../components/ErrorNotice'
 import { Screen } from '../../components/Screen'
 import { useDevice, useYo } from '../../composition/YoProvider'
 import { ko } from '../../copy/ko'
@@ -80,7 +79,6 @@ export function OnboardingScreen() {
     return (
         <Screen footer={footer} testID={`onboarding.${step}`}>
             <StepContent step={step} draft={draft} onChange={setDraft} />
-            {action.error ? <ErrorNotice error={action.error} /> : null}
             <View style={{ height: theme.spacing.sm }} />
         </Screen>
     )
@@ -193,11 +191,10 @@ function StepContent({
             )
         case 'notice':
             return (
-                <Question title={ko.onboarding.noticeTitle}>
-                    <StatusBanner
-                        tone="warning"
-                        message={ko.onboarding.notice}
-                    />
+                <Question
+                    title={ko.onboarding.noticeTitle}
+                    hint={ko.onboarding.notice}
+                >
                     <ChoiceChips<'accepted'>
                         mode="multiple"
                         accessibilityLabel={ko.onboarding.noticeTitle}

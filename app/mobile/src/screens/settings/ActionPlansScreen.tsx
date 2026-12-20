@@ -81,7 +81,6 @@ export function ActionPlansScreen() {
             <YoText variant="body" tone="secondary">
                 {ko.actionPlans.subtitle}
             </YoText>
-            {action.error ? <ErrorNotice error={action.error} /> : null}
             {query.value.length === 0 ? (
                 <YoText variant="subheadline" tone="tertiary">
                     {ko.actionPlans.empty}
