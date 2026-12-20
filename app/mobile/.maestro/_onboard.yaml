@@ -1,0 +1,41 @@
+# Subflow: a fresh install onboarded as a fitness user who can train every day, so
+# the first week has work today whatever the weekday (the first week only uses
+# available days from today on; with Mon/Wed/Fri a Tuesday run had nothing to start).
+appId: com.befreesnowboy.yo
+tags:
+    - subflow
+---
+- launchApp:
+      clearState: true
+      permissions:
+          camera: deny
+          notifications: allow
+- assertVisible:
+      id: onboarding.welcome
+- tapOn:
+      id: onboarding.next
+- tapOn: '체력.*'
+- tapOn:
+      id: onboarding.next
+- tapOn: 월, 월요일
+- tapOn: 화, 화요일
+- tapOn: 수, 수요일
+- tapOn: 목, 목요일
+- tapOn: 금, 금요일
+- tapOn: 토, 토요일
+- tapOn: 일, 일요일
+- tapOn:
+      id: onboarding.next
+- tapOn: 매트
+- tapOn:
+      id: onboarding.next
+- tapOn:
+      id: onboarding.next
+- assertVisible:
+      id: onboarding.notice
+- tapOn:
+      id: onboarding.create
+- extendedWaitUntil:
+      visible:
+          id: today.screen
+      timeout: 10000

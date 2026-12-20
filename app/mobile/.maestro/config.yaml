@@ -1,0 +1,5 @@
+# Maestro flows for a development build of Yo (see README.md in this folder).
+flows:
+    - '*.yaml'
+excludeTags:
+    - subflow

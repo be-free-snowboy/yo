@@ -1,11 +1,5 @@
-# **PACKAGE_NAME**
+# @yo/domain
 
-**DESCRIPTION**
+Yo shared kernel, entities, value objects and the exercise library.
 
-## Usage
-
-```ts
-import { value } from '@yo/domain'
-
-console.log(value)
-```
+See [Yo Architecture](../../docs/architecture/YO_ARCHITECTURE.md).

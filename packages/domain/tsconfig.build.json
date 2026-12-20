@@ -1,5 +1,12 @@
 {
     "extends": "./tsconfig.json",
-    "include": ["src/index.ts"],
-    "exclude": ["src/**/__tests__/**", "src/**/*.test.*", "src/**/*.spec.*"]
+    "include": ["src/**/*"],
+    "exclude": [
+        "src/**/__tests__/**",
+        "src/**/__integration__/**",
+        "src/**/*.test.*"
+    ],
+    "compilerOptions": {
+        "customConditions": []
+    }
 }

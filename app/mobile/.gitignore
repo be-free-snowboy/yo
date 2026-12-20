@@ -1,0 +1,7 @@
+# Expo / native build outputs (development builds are generated with `expo prebuild`)
+.expo/
+ios/
+android/
+# Rendered voice clips are produced by scripts/render-voice-clips.mjs (ADR 0005)
+assets/voice/clips/*.m4a
+coverage/

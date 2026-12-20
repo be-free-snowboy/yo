@@ -1,0 +1,66 @@
+# Spec flow 3 (운동 진행) without a camera: tap counting and timers run every set,
+# then the summary records effort and pain.
+appId: com.befreesnowboy.yo
+tags:
+    - smoke
+---
+- runFlow: _onboard.yaml
+- tapOn:
+      id: today.start
+- runFlow:
+      when:
+          visible:
+              id: readiness.screen
+      commands:
+          # The start button appears only after the three answers are checked.
+          - tapOn: 잘 잤어요
+          - tapOn: 가뿐해요
+          - tapOn:
+                id: readiness.check
+          - tapOn:
+                id: readiness.start
+- extendedWaitUntil:
+      visible:
+          id: workout.screen
+      timeout: 10000
+- repeat:
+      while:
+          notVisible:
+              id: summary.screen
+      commands:
+          - runFlow:
+                when:
+                    visible:
+                        id: workout.tap
+                commands:
+                    - repeat:
+                          times: 10
+                          commands:
+                              - tapOn:
+                                    id: workout.tap
+                    - tapOn:
+                          id: workout.complete
+          - runFlow:
+                when:
+                    visible:
+                        id: workout.skip
+                commands:
+                    - tapOn:
+                          id: workout.skip
+- assertVisible:
+      id: summary.screen
+# Nothing is preselected: untouched, the button reads "통증 없이 기록하기" (pain 0, RPE
+# skipped).
+- assertVisible: 통증 없이 기록하기
+- tapOn:
+      id: summary.save
+# Pain 0 is green: no "어느 운동이 아팠나요?", only 닫기.
+- tapOn:
+      id: pain.done
+- extendedWaitUntil:
+      visible:
+          id: today.screen
+      timeout: 10000
+- tapOn: 리포트
+- assertVisible:
+      id: report.screen

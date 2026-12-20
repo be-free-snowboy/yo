@@ -1,0 +1,13 @@
+# Spec "백업": export the data to a file the user keeps.
+appId: com.befreesnowboy.yo
+tags:
+    - settings
+---
+- runFlow: _onboard.yaml
+- tapOn: 설정
+- tapOn:
+      id: settings.backup
+- assertVisible:
+      id: backup.screen
+- tapOn:
+      id: backup.export

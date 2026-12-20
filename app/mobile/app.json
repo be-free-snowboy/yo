@@ -1,0 +1,67 @@
+{
+    "expo": {
+        "name": "Yo",
+        "slug": "yo",
+        "scheme": "yo",
+        "version": "1.0.0",
+        "orientation": "portrait",
+        "userInterfaceStyle": "dark",
+        "backgroundColor": "#000000",
+        "newArchEnabled": true,
+        "ios": {
+            "bundleIdentifier": "com.befreesnowboy.yo",
+            "supportsTablet": false,
+            "infoPlist": {
+                "UIBackgroundModes": ["audio"],
+                "NSCameraUsageDescription": "운동 횟수를 세기 위해 카메라로 관절 위치만 읽어요. 영상은 저장하지 않아요.",
+                "NSSupportsLiveActivities": true,
+                "ITSAppUsesNonExemptEncryption": false
+            }
+        },
+        "android": {
+            "package": "com.befreesnowboy.yo",
+            "permissions": [
+                "android.permission.CAMERA",
+                "android.permission.WAKE_LOCK",
+                "android.permission.FOREGROUND_SERVICE",
+                "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+                "android.permission.POST_NOTIFICATIONS"
+            ],
+            "blockedPermissions": [
+                "android.permission.READ_EXTERNAL_STORAGE",
+                "android.permission.WRITE_EXTERNAL_STORAGE",
+                "android.permission.RECORD_AUDIO",
+                "android.permission.SYSTEM_ALERT_WINDOW"
+            ]
+        },
+        "plugins": [
+            "expo-router",
+            [
+                "expo-audio",
+                {
+                    "enableBackgroundPlayback": true,
+                    "microphonePermission": false,
+                    "recordAudioAndroid": false
+                }
+            ],
+            "expo-sqlite",
+            "expo-secure-store",
+            [
+                "expo-notifications",
+                {
+                    "color": "#92E82A"
+                }
+            ],
+            "expo-web-browser",
+            [
+                "expo-widgets",
+                {
+                    "bundleIdentifier": "com.befreesnowboy.yo.widgets",
+                    "groupIdentifier": "group.com.befreesnowboy.yo",
+                    "widgets": []
+                }
+            ],
+            "@yo/pose-native"
+        ]
+    }
+}
