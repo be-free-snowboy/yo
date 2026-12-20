@@ -48,6 +48,79 @@ async function trainedWeek() {
 describe('운동 목록 · 목표 고치기 · 보관', () => {
     afterEach(() => jest.restoreAllMocks())
 
+    it('edits multiple weekday pills in place and refreshes only the selected exercise', async () => {
+        const t = createTestContainer({
+            clock: ManualClock.at('2026-12-20', '18:00'),
+        })
+        await seed(
+            t.repos,
+            [
+                { key: 'plank', sets: 2, seconds: 30 },
+                { key: 'step-up', sets: 1, seconds: 20 },
+            ],
+            { date: '2026-12-21', days: ['mon', 'tue', 'wed'] }
+        )
+        await renderRouter(routes, {
+            initialUrl: '/exercises',
+            wrapper: providersFor(t),
+        })
+        const plankBadge = await screen.findByTestId(
+            'exercise.schedule.ex.plank'
+        )
+        expect(within(plankBadge).getByText('월·화·수')).toBeTruthy()
+
+        const reloadExercises = jest.spyOn(t.app.exercises, 'execute')
+        const loadMoveOptions = jest.spyOn(t.app.workoutMoveOptions, 'execute')
+        await fireEvent.press(plankBadge)
+        const editor = within(screen.getByTestId('exercise.weekdayEditor'))
+        expect(reloadExercises).not.toHaveBeenCalled()
+        expect(loadMoveOptions).not.toHaveBeenCalled()
+        expect(screen.getByTestId('exercises.screen')).toBeTruthy()
+        expect(screen.queryByTestId('exercise.detail')).toBeNull()
+        expect(editor.getAllByRole('checkbox')).toHaveLength(7)
+        expect(
+            editor.getByRole('button', {
+                name: '운동 요일 저장',
+                disabled: true,
+            })
+        ).toBeTruthy()
+        const monday = editor.getByRole('checkbox', {
+            name: '월요일',
+            checked: true,
+        })
+        await fireEvent.press(monday)
+        await fireEvent.press(
+            editor.getByRole('checkbox', { name: '목요일', checked: false })
+        )
+        await fireEvent.press(
+            editor.getByRole('checkbox', { name: '일요일', checked: false })
+        )
+        expect(
+            editor.getByRole('checkbox', { name: '월요일', checked: false })
+        ).toBeTruthy()
+        await fireEvent.press(
+            editor.getByRole('button', { name: '운동 요일 저장' })
+        )
+        await waitFor(() =>
+            expect(
+                within(
+                    screen.getByTestId('exercise.schedule.ex.plank')
+                ).getByText('화·수·목·일')
+            ).toBeTruthy()
+        )
+        expect(
+            editor.getByRole('checkbox', { name: '일요일', checked: true })
+        ).toBeTruthy()
+        expect(
+            within(
+                screen.getByTestId('exercise.schedule.ex.step-up')
+            ).getByText('월·화·수')
+        ).toBeTruthy()
+        await fireEvent.press(editor.getByRole('button', { name: '닫기' }))
+        expect(screen.queryByTestId('exercise.weekdayEditor')).toBeNull()
+        expect(screen.getByTestId('exercises.screen')).toBeTruthy()
+    })
+
     it('lists exercises with goals and template status, edits a goal as a new version and archives', async () => {
         const t = await trainedWeek()
         await renderRouter(routes, {

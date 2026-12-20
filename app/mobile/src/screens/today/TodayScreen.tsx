@@ -272,23 +272,9 @@ function TodayContent({
                         </Card>
                     ))}
                 </View>
-            ) : (
-                <EmptyState
-                    title={
-                        model.painPaused
-                            ? ko.today.painRestDay
-                            : model.waitingForReview
-                              ? ko.today.reviewFirst
-                              : ko.today.restDay
-                    }
-                    message={
-                        model.waitingForReview && !model.painPaused
-                            ? ko.today.reviewFirstMessage
-                            : ko.today.restDayMessage
-                    }
-                    icon="figure"
-                />
-            )}
+            ) : model.emptyState ? (
+                <EmptyState {...model.emptyState} icon="figure" />
+            ) : null}
         </Screen>
     )
 }

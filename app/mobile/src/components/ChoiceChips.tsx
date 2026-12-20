@@ -6,6 +6,8 @@ export interface Choice<T extends string> {
     readonly value: T
     readonly label: string
     readonly detail?: string
+    readonly accessibilityLabel?: string
+    readonly disabled?: boolean
 }
 
 export interface ChoiceChipsProps<T extends string> {
@@ -15,8 +17,8 @@ export interface ChoiceChipsProps<T extends string> {
     /** One answer (radio) or several (checkboxes). */
     readonly mode: 'single' | 'multiple'
     readonly accessibilityLabel: string
-    /** Large rows (onboarding goals) instead of wrapping chips. */
-    readonly layout?: 'chips' | 'rows'
+    readonly layout?: 'chips' | 'rows' | 'weekdays'
+    readonly disabled?: boolean
     readonly testID?: string
 }
 
@@ -32,19 +34,31 @@ export function ChoiceChips<T extends string>({
     mode,
     accessibilityLabel,
     layout = 'chips',
+    disabled = false,
     testID,
 }: ChoiceChipsProps<T>) {
     const theme = useTheme()
     const rows = layout === 'rows'
+    const weekdays = layout === 'weekdays'
+    const background = weekdays ? theme.colors.elevated : theme.colors.surface
+    const border = weekdays ? theme.colors.separator : theme.colors.surface
     return (
         <View
             accessibilityRole={mode === 'single' ? 'radiogroup' : 'list'}
             accessibilityLabel={accessibilityLabel}
             {...defined({ testID })}
-            style={rows ? { gap: theme.spacing.sm } : styles.wrap}
+            style={[
+                rows ? { gap: theme.spacing.sm } : styles.wrap,
+                weekdays && {
+                    gap: theme.spacing.sm,
+                    columnGap: 0,
+                    justifyContent: 'space-between',
+                },
+            ]}
         >
             {choices.map((choice) => {
                 const on = selected.includes(choice.value)
+                const inactive = disabled || choice.disabled === true
                 return (
                     <ScalePressable
                         key={choice.value}
@@ -53,11 +67,13 @@ export function ChoiceChips<T extends string>({
                         accessibilityRole={
                             mode === 'single' ? 'radio' : 'checkbox'
                         }
-                        accessibilityState={{ checked: on }}
+                        disabled={inactive}
+                        accessibilityState={{ checked: on, disabled: inactive }}
                         accessibilityLabel={
-                            choice.detail
+                            choice.accessibilityLabel ??
+                            (choice.detail
                                 ? `${choice.label}, ${choice.detail}`
-                                : choice.label
+                                : choice.label)
                         }
                         style={[
                             rows ? styles.row : styles.chip,
@@ -70,11 +86,16 @@ export function ChoiceChips<T extends string>({
                                     : theme.radii.pill,
                                 backgroundColor: on
                                     ? withAlpha(theme.colors.accent, 0.22)
-                                    : theme.colors.surface,
-                                borderColor: on
-                                    ? theme.colors.accent
-                                    : theme.colors.surface,
-                                paddingHorizontal: theme.spacing.lg,
+                                    : background,
+                                borderColor: on ? theme.colors.accent : border,
+                                paddingHorizontal: weekdays
+                                    ? theme.spacing.xs
+                                    : theme.spacing.lg,
+                            },
+                            weekdays && {
+                                minWidth: theme.touch.minTarget,
+                                alignItems: 'center',
+                                opacity: choice.disabled ? 0.55 : 1,
                             },
                         ]}
                     >
@@ -82,6 +103,7 @@ export function ChoiceChips<T extends string>({
                             variant={rows ? 'headline' : 'callout'}
                             {...defined({
                                 color: on ? theme.colors.accent : undefined,
+                                weight: weekdays ? ('600' as const) : undefined,
                             })}
                         >
                             {choice.label}

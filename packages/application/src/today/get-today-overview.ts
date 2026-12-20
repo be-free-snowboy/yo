@@ -22,6 +22,7 @@ import { RetiredExercises, eitherOf } from '../shared/retired-exercises'
 import { SessionProgramComposer } from '../shared/session-program'
 import type { Outcome, UseCase } from '../shared/use-case'
 import { WeeklyReviewSchedule } from '../review/weekly-review-schedule'
+import { readWorkoutSchedule, type WorkoutSchedule } from './workout-schedule'
 
 export interface TodayItem {
     readonly exerciseId: ExerciseId
@@ -39,6 +40,8 @@ export interface TodayOverview {
     readonly date: LocalDate
     readonly planId?: WeekPlan['id']
     readonly items: readonly TodayItem[]
+    /** Confirmed dates to show when there is no workout to start today. */
+    readonly schedule?: WorkoutSchedule
     readonly estimatedSeconds: number
     readonly weekRings?: Rings
     readonly dayRings: DayRings
@@ -174,9 +177,13 @@ export class GetTodayOverview implements UseCase<TodayInput, TodayOverview> {
             const exercise = await repos.exercises.get(id)
             painPaused.push({ exerciseId: id, name: exercise?.name ?? id })
         }
+        const schedule = !program.items.length
+            ? await readWorkoutSchedule(repos.plans, today)
+            : undefined
         return Result.ok({
             date: today,
             ...(plan ? { planId: plan.id } : {}),
+            ...(schedule ? { schedule } : {}),
             items: program.items.map((item) => ({
                 exerciseId: item.exercise.id,
                 name: item.exercise.name,

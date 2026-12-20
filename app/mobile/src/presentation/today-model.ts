@@ -1,7 +1,7 @@
 import type { TodayItem, TodayOverview } from '@yo/application'
 import type { Tone } from '@yo/ui'
 import { ko } from '../copy/ko'
-import { formatDate, formatDose, minutesOf } from './format'
+import { formatDate, formatDose, formatWeekdays, minutesOf } from './format'
 
 export interface TodayItemRow {
     readonly exerciseId: string
@@ -24,11 +24,7 @@ export interface TodayModel {
     readonly minimumLabel?: string
     readonly trainedToday: boolean
     readonly reviewDue: boolean
-    /**
-     * No plan covers today because last week's review is still waiting: today is not a
-     * rest day, the week starts with the review (final trial, F3).
-     */
-    readonly waitingForReview: boolean
+    readonly emptyState?: { readonly title: string; readonly message?: string }
     /** Nothing planned today; a missed planned day this week can be made up (F4). */
     readonly makeUp?: { readonly day: string; readonly label: string }
     readonly morningPainSessionId?: string
@@ -46,6 +42,45 @@ const modeBadge = (item: TodayItem): { label: string; tone: Tone } =>
           ? { label: ko.today.tapCount, tone: 'info' }
           : { label: ko.today.timer, tone: 'neutral' }
 
+function emptyStateFor(overview: TodayOverview): TodayModel['emptyState'] {
+    if (overview.items.length > 0) return undefined
+    if (overview.painPaused.length > 0) return { title: ko.today.painRestDay }
+
+    const { schedule, planId, reviewDue } = overview
+    const next = schedule?.nextWorkoutDate
+    const nextWorkout = next
+        ? ko.today.nextWorkout(formatDate(next))
+        : ko.today.nextWorkoutUnknown
+
+    if (planId !== undefined) {
+        const wasPlanned = schedule?.current?.days.includes(
+            overview.date.weekday()
+        )
+        return {
+            title: wasPlanned ? ko.today.noWorkoutAvailable : ko.today.restDay,
+            message: nextWorkout,
+        }
+    }
+
+    const days = schedule?.upcoming?.days
+    if (days) {
+        return {
+            title: ko.today.planNotStarted,
+            message:
+                days.length > 0
+                    ? `${nextWorkout}\n${ko.today.confirmedDays(formatWeekdays(days))}`
+                    : nextWorkout,
+        }
+    }
+    if (reviewDue) {
+        return {
+            title: ko.today.reviewFirst,
+            message: ko.today.reviewFirstMessage,
+        }
+    }
+    return { title: ko.today.noPlan }
+}
+
 /** The 오늘 screen's content from `GetTodayOverview` (no rules, only wording). */
 export function toTodayModel(overview: TodayOverview): TodayModel {
     const items = overview.items.map((item) => ({
@@ -60,6 +95,7 @@ export function toTodayModel(overview: TodayOverview): TodayModel {
         ],
     }))
     const morning = overview.morningPainDue[0]
+    const emptyState = emptyStateFor(overview)
     return {
         dateLabel: formatDate(overview.date),
         ...(overview.weekRings
@@ -103,7 +139,7 @@ export function toTodayModel(overview: TodayOverview): TodayModel {
                   },
               }
             : {}),
-        waitingForReview: overview.reviewDue && overview.planId === undefined,
+        ...(emptyState ? { emptyState } : {}),
         ...(morning !== undefined ? { morningPainSessionId: morning } : {}),
         ...(overview.summaryDue
             ? {

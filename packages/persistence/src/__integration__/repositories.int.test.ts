@@ -309,6 +309,14 @@ describe('WeekPlanRepository', () => {
         expect(await between('2026-03-10', '2026-03-10')).toEqual(['plan.b'])
         expect(await between('2026-04-01', '2026-04-30')).toEqual([])
         expect(await between('2026-03-16', '2026-03-10')).toEqual([])
+        const confirmedFrom = async (date: string) =>
+            (await repos.plans.confirmedFrom(d(date))).map((p) => p.id)
+        expect(await confirmedFrom('2026-03-08')).toEqual([
+            'plan.a',
+            'plan.b',
+            'plan.d',
+        ])
+        expect(await confirmedFrom('2026-03-16')).toEqual(['plan.d'])
         expect((await repos.plans.all()).length).toBe(4)
     })
 

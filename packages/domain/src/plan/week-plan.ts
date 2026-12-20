@@ -132,6 +132,43 @@ export class WeekPlan implements WeekPlanProps {
         })
     }
 
+    /** Move a whole workout, or the goals for one exercise, within an active plan. */
+    moveWorkout(
+        from: LocalDate,
+        to: LocalDate,
+        exerciseGoals?: ReadonlySet<SetPieceId>
+    ): Result<WeekPlan, ValidationError> {
+        const source = this.setPiecesOnDate(from)
+        const target = this.setPiecesOnDate(to)
+        const pieces = exerciseGoals
+            ? source.filter((id) => exerciseGoals.has(id))
+            : source
+        const occupied = exerciseGoals
+            ? target.some((id) => exerciseGoals.has(id))
+            : target.length > 0
+        if (
+            this.status !== 'active' ||
+            pieces.length === 0 ||
+            !this.contains(to) ||
+            occupied
+        ) {
+            return Result.err(
+                new ValidationError(
+                    'plan.move_unavailable',
+                    'These dates cannot be used for the workout move'
+                )
+            )
+        }
+        return WeekPlan.create({
+            ...this.toProps(),
+            days: {
+                ...this.days,
+                [from.weekday()]: source.filter((id) => !pieces.includes(id)),
+                [to.weekday()]: [...target, ...pieces],
+            },
+        })
+    }
+
     /** Swaps one goal for another everywhere (e.g. an accepted revision). */
     replaceSetPiece(from: SetPieceId, to: SetPieceId): WeekPlan {
         const days = emptyWeekDays()

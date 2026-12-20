@@ -36,6 +36,10 @@ import {
     type RejectionReason,
     type TrackerEvent,
 } from '@yo/motion'
+import {
+    setExerciseWeekdays,
+    type SetExerciseWeekdaysInput,
+} from '../exercises/exercise-weekdays'
 import type { AudioCuePlayer } from '../ports/audio'
 import type { KeepAwake } from '../ports/keep-awake'
 import type { LiveActivity } from '../ports/live-activity'
@@ -46,6 +50,14 @@ import { ApplicationError, AppErrors } from '../shared/errors'
 import { SessionProgramComposer } from '../shared/session-program'
 import { SettingKeys } from '../shared/setting-keys'
 import type { Outcome } from '../shared/use-case'
+import {
+    moveWorkoutDate,
+    type MoveWorkoutDateInput,
+} from '../today/move-workout-date'
+import {
+    setTodayExercise,
+    type SetTodayExerciseInput,
+} from '../today/today-exercises'
 import {
     WorkoutJournals,
     type JournalCommand,
@@ -201,6 +213,19 @@ export class WorkoutSessionService {
 
     start(request: StartWorkoutRequest): Outcome<WorkoutView> {
         return this.serial(() => this.startNow(request))
+    }
+
+    /** Share the command queue with start so a date and its session cannot race. */
+    moveWorkoutDate(input: MoveWorkoutDateInput): Outcome<void> {
+        return this.serial(() => moveWorkoutDate(this.deps, input))
+    }
+
+    setExerciseWeekdays(input: SetExerciseWeekdaysInput): Outcome<void> {
+        return this.serial(() => setExerciseWeekdays(this.deps, input))
+    }
+
+    setTodayExercise(input: SetTodayExerciseInput): Outcome<void> {
+        return this.serial(() => setTodayExercise(this.deps, input))
     }
 
     /**

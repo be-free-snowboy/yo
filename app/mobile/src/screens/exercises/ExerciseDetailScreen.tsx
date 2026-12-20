@@ -26,6 +26,7 @@ import { useQuery } from '../../hooks/useQuery'
 import { Routes } from '../../navigation/routes'
 import { toExerciseTile } from '../../presentation/exercise-model'
 import { formatDose } from '../../presentation/format'
+import { ExerciseWeekdayEditor } from './ExerciseWeekdayEditor'
 
 /**
  * One exercise: its current goal (edit = a new goal version, never an overwrite,
@@ -34,7 +35,9 @@ import { formatDose } from '../../presentation/format'
  */
 export function ExerciseDetailScreen() {
     const app = useYo()
-    const { exerciseId } = useLocalSearchParams<{ exerciseId: string }>()
+    const { exerciseId } = useLocalSearchParams<{
+        exerciseId: string
+    }>()
     const query = useQuery(async () => {
         const list = await app.exercises.execute()
         if (!list.ok) return Result.err(list.error)
@@ -74,6 +77,7 @@ function Detail({
     const action = useAction()
     const tile = toExerciseTile(summary)
     const goal = summary.goal
+    const schedule = summary.schedule
     const weeks = progress?.trend.weeks ?? []
     const line = progress?.trend.line
 
@@ -126,6 +130,15 @@ function Detail({
                 </YoText>
                 <PillBadge label={tile.status.label} tone={tile.status.tone} />
             </View>
+            {schedule ? (
+                <ExerciseWeekdayEditor
+                    key={schedule.planId}
+                    exerciseId={summary.exercise.id}
+                    title={ko.exercises.schedule}
+                    schedule={schedule}
+                    onChanged={reload}
+                />
+            ) : null}
             {goal ? (
                 <Card
                     title={`${ko.exercises.goal} · ${formatDose(goal.sets, goal.target)}`}

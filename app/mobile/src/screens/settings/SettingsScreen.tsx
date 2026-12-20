@@ -26,6 +26,7 @@ import { useAction } from '../../hooks/useAction'
 import { useFocusReload } from '../../hooks/useFocusReload'
 import { useQuery } from '../../hooks/useQuery'
 import { Routes } from '../../navigation/routes'
+import { ConfirmedWorkoutSchedule } from './ConfirmedWorkoutSchedule'
 
 const WEEK_STARTS: readonly Weekday[] = ['mon', 'sun']
 
@@ -50,10 +51,14 @@ export function SettingsScreen() {
         const preferences = await app.preferences.execute()
         if (!preferences.ok) return Result.err(preferences.error)
         // The AI row is informative: a failure to read it shows "연결 안 됨".
-        const ai = await app.aiConnection.execute()
+        const [ai, schedule] = await Promise.all([
+            app.aiConnection.execute(),
+            app.workoutSchedule.execute(),
+        ])
         return Result.ok({
             preferences: preferences.value,
             ai: ai.ok ? ai.value : { connected: false },
+            schedule: schedule.ok ? schedule.value : undefined,
         })
     }, [app])
     useFocusReload(query.reload)
@@ -64,7 +69,10 @@ export function SettingsScreen() {
                 <ErrorNotice error={query.error} onRetry={query.reload} />
             </Screen>
         )
-    const { preferences, ai } = query.value
+    const { preferences, ai, schedule } = query.value
+    const confirmed = [schedule?.current, schedule?.upcoming].filter(
+        (plan) => plan !== undefined
+    )
     const update = (change: {
         voiceEnabled?: boolean
         weekStartsOn?: Weekday
@@ -112,7 +120,14 @@ export function SettingsScreen() {
                 <View
                     style={{ padding: theme.spacing.lg, gap: theme.spacing.md }}
                 >
-                    <YoText variant="subheadline">{ko.settings.days}</YoText>
+                    <View style={{ gap: theme.spacing.xs }}>
+                        <YoText variant="subheadline">
+                            {ko.settings.days}
+                        </YoText>
+                        <YoText variant="footnote" tone="secondary">
+                            {ko.settings.daysHint}
+                        </YoText>
+                    </View>
                     <ChoiceChips
                         mode="multiple"
                         accessibilityLabel={ko.settings.days}
@@ -131,6 +146,10 @@ export function SettingsScreen() {
                             })
                         }
                         testID="settings.days"
+                    />
+                    <ConfirmedWorkoutSchedule
+                        plans={confirmed}
+                        onChanged={query.reload}
                     />
                     <YoText variant="subheadline">
                         {ko.settings.equipment}

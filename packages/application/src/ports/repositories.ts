@@ -50,6 +50,8 @@ export interface WeekPlanRepository {
     get(id: PlanId): Promise<WeekPlan | undefined>
     /** The active plan whose week contains `date`, if any. */
     activeOn(date: LocalDate): Promise<WeekPlan | undefined>
+    /** Confirmed plans covering `date` and future active plans, earliest first. */
+    confirmedFrom(date: LocalDate): Promise<WeekPlan[]>
     /** The proposal waiting for the user's decision for the week starting `weekStart`. */
     proposedFor(weekStart: LocalDate): Promise<WeekPlan | undefined>
     /** Plans whose week overlaps [start, end], oldest first. */

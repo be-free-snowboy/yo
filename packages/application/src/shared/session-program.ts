@@ -18,6 +18,7 @@ import type {
     Weekday,
 } from '@yo/domain'
 import type { Repositories } from '../ports/repositories'
+import { readTodayExercises } from '../today/today-exercises'
 import { PainPauses } from './pain-pauses'
 import { planFor } from './plans'
 
@@ -55,7 +56,13 @@ export interface ComposedProgram {
 
 type Reads = Pick<
     Repositories,
-    'plans' | 'setPieces' | 'exercises' | 'templates' | 'sessions'
+    | 'plans'
+    | 'setPieces'
+    | 'exercises'
+    | 'templates'
+    | 'sessions'
+    | 'profile'
+    | 'settings'
 >
 
 /**
@@ -85,13 +92,26 @@ export class SessionProgramComposer {
         )
         const trialRequired: ExerciseId[] = []
         const day = request.planDay ?? date.weekday()
-        const pieceIds = plan?.setPiecesOn(day) ?? []
-        const red = plan
+        const additions = request.planDay
+            ? []
+            : await readTodayExercises(this.repos.settings, date)
+        const pieceIds = [...(plan?.setPiecesOn(day) ?? []), ...additions]
+        const painWeek =
+            plan ??
+            (additions.length > 0
+                ? {
+                      weekStart: date.startOfWeek(
+                          (await this.repos.profile.get())?.weekStartsOn ??
+                              'mon'
+                      ),
+                  }
+                : undefined)
+        const red = painWeek
             ? PainPauses.on(
-                  plan,
+                  painWeek,
                   date,
                   await this.repos.sessions.between(
-                      PainPauses.windowStart(plan),
+                      PainPauses.windowStart(painWeek),
                       date
                   )
               )

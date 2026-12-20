@@ -30,6 +30,12 @@ const EXACT: Readonly<Record<string, string>> = {
     'review.stale': '이 리뷰는 이미 정해졌어요. 다시 불러올게요.',
     'review.already_decided': '다음 주 플랜이 이미 정해졌어요.',
     'review.no_suggestion': '일정 제안이 없어요.',
+    'plan.move_unavailable':
+        '이 운동일은 지금 옮길 수 없어요. 날짜를 다시 골라 주세요.',
+    'plan.weekdays_unavailable':
+        '편집할 수 있는 요일이 바뀌었어요. 선택을 다시 확인해 주세요.',
+    'plan.today_unavailable':
+        '오늘 운동을 지금 변경할 수 없어요. 운동 목록을 다시 확인해 주세요.',
     'ai.provider': '지원하지 않는 AI 제공사예요.',
     'ai.key_invalid': 'API 키 형식이 아닌 것 같아요. 다시 확인해 주세요.',
     'ai.model_required': '이 제공사는 모델 ID가 필요해요.',

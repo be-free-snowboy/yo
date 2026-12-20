@@ -73,6 +73,45 @@ describe('journey: onboarding on a Friday (SQLite)', () => {
     })
 })
 
+it('persists a workout added for today across an app restart before the next plan begins', async () => {
+    const clock = ManualClock.at('2026-12-20', '18:00')
+    const t = sqliteApplication(db, { clock })
+    const {
+        plan,
+        exercises: [plank],
+    } = await seed(t.repos, [{ key: 'plank', sets: 1 }], {
+        date: '2026-12-21',
+        days: ['mon', 'sun'],
+    })
+    if (!plank) throw new Error('Expected exercise')
+    const request = {
+        date: clock.today(),
+        exerciseId: plank.id,
+        selected: true,
+    }
+    ;(await t.app.workout.setTodayExercise(request)).unwrap()
+
+    const restored = sqliteApplication(db, { clock })
+    const today = (
+        await restored.app.today.execute({ cameraAvailable: false })
+    ).unwrap()
+    expect(today.items.map((item) => item.exerciseId)).toEqual([plank.id])
+    ;(await restored.app.workout.start({ cameraAvailable: false })).unwrap()
+    expect((await restored.repos.sessions.unfinished())?.date.toString()).toBe(
+        '2026-12-20'
+    )
+    expect(
+        await restored.app.workout.setTodayExercise({
+            ...request,
+            selected: false,
+        })
+    ).toMatchObject({
+        ok: false,
+        error: { code: 'plan.today_unavailable' },
+    })
+    expect((await restored.repos.plans.get(plan.id))?.days).toEqual(plan.days)
+})
+
 describe('journey: camera + timer workout, phone locked, app killed and restarted (SQLite)', () => {
     it('calibrates the starter, counts camera sets, logs the timed sets that elapsed and resumes', async () => {
         const clock = ManualClock.at('2026-12-18', '19:00')

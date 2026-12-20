@@ -213,6 +213,12 @@ export class InMemoryRepositories implements Repositories {
                         !p.weekStart.isBefore(date.addDays(-6))
                 )
                 .toSorted((a, b) => b.weekStart.compare(a.weekStart))[0],
+        confirmedFrom: async (date) =>
+            this.planList().filter((p) =>
+                p.status === 'active'
+                    ? !p.weekEnd.isBefore(date)
+                    : p.status === 'archived' && p.contains(date)
+            ),
         proposedFor: async (weekStart) =>
             this.planList().find(
                 (p) => p.status === 'proposed' && p.weekStart.equals(weekStart)

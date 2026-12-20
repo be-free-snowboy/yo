@@ -55,6 +55,8 @@ import { ApplyScheduleSuggestion } from './review/apply-schedule-suggestion'
 import { PrepareWeeklyReview } from './review/prepare-weekly-review'
 import { GetPreferences, UpdatePreferences } from './settings/preferences'
 import { GetTodayOverview } from './today/get-today-overview'
+import { GetWorkoutMoveOptions } from './today/move-workout-date'
+import { GetWorkoutSchedule } from './today/workout-schedule'
 import {
     WorkoutSessionService,
     type WorkoutOptions,
@@ -102,6 +104,8 @@ export function createYoApplication(deps: ApplicationDeps) {
     return {
         onboarding: new CompleteOnboarding(writes),
         today: new GetTodayOverview(reads),
+        workoutSchedule: new GetWorkoutSchedule(reads),
+        workoutMoveOptions: new GetWorkoutMoveOptions(reads),
         checkReadiness: new CheckReadiness(reads),
         minimumSession: new BuildMinimumSession(reads),
         workout: new WorkoutSessionService(

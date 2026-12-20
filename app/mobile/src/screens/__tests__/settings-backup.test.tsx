@@ -1,4 +1,4 @@
-import { seed } from '@yo/application/testing'
+import { ManualClock, seed } from '@yo/application/testing'
 import { Slot } from 'expo-router'
 import {
     fireEvent,
@@ -56,16 +56,65 @@ describe('설정', () => {
         )
     })
 
-    it('changes the available days (applied from the next plan)', async () => {
-        const t = await settingsApp()
+    it('shows which days are saved as preferences and which days are confirmed', async () => {
+        const t = createTestContainer({
+            clock: ManualClock.at('2026-12-20', '18:00'),
+        })
+        await seed(t.repos, [{ key: 'plank', sets: 1, seconds: 20 }], {
+            date: '2026-12-21',
+            days: ['mon', 'tue', 'wed'],
+        })
+        await renderRouter(routes, {
+            initialUrl: '/settings',
+            wrapper: providersFor(t),
+        })
         expect(
-            screen.getByText(/^바꾸면 다음 주 계획부터 반영돼요./)
+            await screen.findByText(/새 플랜을 만들 때 이 요일 중/)
         ).toBeTruthy()
-        await fireEvent.press(screen.getByLabelText('화, 화요일'))
+        await fireEvent.press(screen.getByLabelText('목, 목요일'))
         await waitFor(async () =>
             expect((await t.repos.profile.get())?.availableDays).toContain(
-                'tue'
+                'thu'
             )
+        )
+        expect(
+            await screen.findByRole('checkbox', {
+                name: '목, 목요일',
+                checked: true,
+            })
+        ).toBeTruthy()
+        expect(screen.getByText('12월 21일 시작 · 월·화·수')).toBeTruthy()
+    })
+
+    it('moves an upcoming workout without editing the available weekdays', async () => {
+        const t = createTestContainer({
+            clock: ManualClock.at('2026-12-20', '18:00'),
+        })
+        const { profile } = await seed(t.repos, [{ key: 'plank', sets: 1 }], {
+            date: '2026-12-21',
+            days: ['mon', 'tue', 'wed'],
+        })
+        await renderRouter(routes, {
+            initialUrl: '/settings',
+            wrapper: providersFor(t),
+        })
+        await fireEvent.press(
+            await screen.findByRole('button', { name: '운동일 옮기기' })
+        )
+        await fireEvent.press(await screen.findByLabelText('12월 21일, 월요일'))
+        await fireEvent.press(screen.getByLabelText('12월 24일, 목요일'))
+        await fireEvent.press(
+            screen.getByRole('button', { name: '운동일 변경 저장' })
+        )
+
+        expect(
+            await screen.findByText('12월 21일 시작 · 화·수·목')
+        ).toBeTruthy()
+        expect(
+            screen.getByText('운동일을 12월 24일 목요일로 옮겼어요.')
+        ).toBeTruthy()
+        expect((await t.repos.profile.get())?.availableDays).toEqual(
+            profile.availableDays
         )
     })
 

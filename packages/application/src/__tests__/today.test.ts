@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { Session, SetLogs, asId } from '@yo/domain'
+import { Session, SetLogs, WeekPlan, asId } from '@yo/domain'
 import { createTestApplication } from '../testing'
 import { FRIDAY, day, onboard, seed } from './fixtures'
 
@@ -8,6 +8,54 @@ describe('GetTodayOverview (오늘 화면)', () => {
         const t = createTestApplication()
         const r = await t.app.today.execute({ cameraAvailable: true })
         expect(!r.ok && r.error.code).toBe('app.not_onboarded')
+    })
+
+    it('uses the confirmed workout date after a gap and skips a pending proposal', async () => {
+        const t = createTestApplication()
+        const { plan } = await seed(t.repos, [{ key: 'plank', sets: 1 }], {
+            date: '2026-12-28',
+            days: ['thu'],
+        })
+        await t.repos.plans.save(
+            WeekPlan.create({
+                id: asId('plan.pending'),
+                weekStart: day('2026-12-21'),
+                days: plan.days,
+                status: 'proposed',
+            }).unwrap()
+        )
+
+        const today = (
+            await t.app.today.execute({ cameraAvailable: false })
+        ).unwrap()
+        const schedule = (await t.app.workoutSchedule.execute()).unwrap()
+        expect(today.schedule).toEqual(schedule)
+        expect(schedule.current).toBeUndefined()
+        expect(schedule.upcoming?.weekStart.toString()).toBe('2026-12-28')
+        expect(schedule.upcoming?.days).toEqual(['thu'])
+        expect(schedule.nextWorkoutDate?.toString()).toBe('2026-12-31')
+    })
+
+    it('finds the next workout when a change of week start makes plans overlap', async () => {
+        const t = createTestApplication()
+        t.clock.setLocal('2026-12-20', '18:00')
+        const { plan } = await seed(t.repos, [{ key: 'plank', sets: 1 }], {
+            date: '2026-12-14',
+            days: ['mon'],
+        })
+        await t.repos.plans.save(
+            WeekPlan.create({
+                id: asId('plan.sunday-start'),
+                weekStart: day('2026-12-20'),
+                days: plan.days,
+                status: 'active',
+            }).unwrap()
+        )
+
+        const schedule = (await t.app.workoutSchedule.execute()).unwrap()
+        expect(schedule.current?.weekStart.toString()).toBe('2026-12-14')
+        expect(schedule.upcoming?.weekStart.toString()).toBe('2026-12-20')
+        expect(schedule.nextWorkoutDate?.toString()).toBe('2026-12-21')
     })
 
     it("shows today's exercises, rings, the readiness question and the 5-minute version", async () => {

@@ -7,6 +7,12 @@ export * from './shared/plans'
 export * from './shared/session-program'
 export * from './onboarding/complete-onboarding'
 export * from './today/get-today-overview'
+export {
+    GetWorkoutMoveOptions,
+    type MoveWorkoutDateInput,
+    type WorkoutMoveOptions,
+} from './today/move-workout-date'
+export * from './today/workout-schedule'
 export * from './readiness/check-readiness'
 export * from './readiness/build-minimum-session'
 export * from './workout/workout-journal'

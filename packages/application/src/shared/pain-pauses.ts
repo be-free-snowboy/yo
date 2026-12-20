@@ -22,7 +22,7 @@ export const PainPauses = {
      * `plan`'s up to `date` (`sessions` must reach back that far: `windowStart`).
      */
     on(
-        plan: WeekPlan,
+        plan: Pick<WeekPlan, 'weekStart'>,
         date: LocalDate,
         sessions: readonly Session[]
     ): Set<ExerciseId> {
@@ -43,7 +43,7 @@ export const PainPauses = {
     },
 
     /** The first day whose sessions `on` reads for `plan`: the week before it. */
-    windowStart(plan: WeekPlan): LocalDate {
+    windowStart(plan: Pick<WeekPlan, 'weekStart'>): LocalDate {
         return plan.weekStart.addDays(-7)
     },
 

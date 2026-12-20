@@ -38,6 +38,16 @@ export class SqliteWeekPlanRepository implements WeekPlanRepository {
         return row && (await this.hydrate([row]))[0]
     }
 
+    async confirmedFrom(date: LocalDate): Promise<WeekPlan[]> {
+        const rows = await this.db.all(
+            `SELECT * FROM week_plans WHERE week_start >= ?
+             AND (status = 'active' OR (status = 'archived' AND week_start <= ?))
+             ORDER BY week_start, id`,
+            [date.addDays(-6).toString(), date.toString()]
+        )
+        return this.hydrate(rows)
+    }
+
     async proposedFor(weekStart: LocalDate): Promise<WeekPlan | undefined> {
         const row = await this.db.get(
             `SELECT * FROM week_plans WHERE status = 'proposed' AND week_start = ?`,
