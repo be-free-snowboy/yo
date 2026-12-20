@@ -5,6 +5,7 @@ import {
     renderRouter,
     screen,
     waitFor,
+    within,
 } from 'expo-router/testing-library'
 import { Alert, type AlertButton } from 'react-native'
 import { createTestContainer, providersFor } from '../../testing/test-container'
@@ -79,6 +80,13 @@ describe('설정', () => {
                 'yo-backup-2026-12-18.json 파일을 만들었어요'
             )
         ).toBeTruthy()
+        expect(
+            within(screen.getByTestId('backup.screen')).queryByText(
+                /파일을 만들었어요/
+            )
+        ).toBeNull()
+        await fireEvent.press(screen.getByRole('button', { name: '알림 닫기' }))
+        expect(screen.queryByText(/파일을 만들었어요/)).toBeNull()
         expect(t.backupFiles.shared.map((f) => f.fileName)).toEqual([
             'yo-backup-2026-12-18.json',
         ])
@@ -100,6 +108,11 @@ describe('설정', () => {
                 '백업을 가져왔어요. AI는 다시 연결해 주세요.'
             )
         ).toBeTruthy()
+        expect(
+            within(screen.getByTestId('backup.screen')).queryByText(
+                /백업을 가져왔어요/
+            )
+        ).toBeNull()
         expect(t.backupStore).toMatchObject({
             restored: '{"format":"yo-backup","version":2}',
         })

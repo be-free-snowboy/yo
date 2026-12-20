@@ -6,6 +6,7 @@ import {
     renderRouter,
     screen,
     waitFor,
+    within,
 } from 'expo-router/testing-library'
 import { Alert, type AlertButton } from 'react-native'
 import { createTestContainer, providersFor } from '../../testing/test-container'
@@ -67,6 +68,11 @@ describe('운동 목록 · 목표 고치기 · 보관', () => {
         expect(
             await screen.findByText('새 목표가 오늘부터 적용돼요')
         ).toBeTruthy()
+        expect(
+            within(screen.getByTestId('exercise.detail')).queryByText(
+                '새 목표가 오늘부터 적용돼요'
+            )
+        ).toBeNull()
         const history = await t.repos.setPieces.historyFor(asId('ex.plank'))
         expect(history.all()).toHaveLength(2)
         expect(history.latest()).toMatchObject({

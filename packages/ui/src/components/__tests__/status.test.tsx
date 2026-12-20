@@ -21,6 +21,16 @@ describe('StatusBanner', () => {
         expect(screen.queryByRole('alert')).toBeNull()
     })
 
+    it('constrains a long message to the status banner container', async () => {
+        const message = '상태 안내 '.repeat(20)
+        await renderUi(<StatusBanner message={message} testID="banner" />)
+        expect(screen.getByTestId('banner')).toHaveStyle({ maxWidth: '100%' })
+        expect(screen.getByText(message)).toHaveStyle({
+            flexShrink: 1,
+            minWidth: 0,
+        })
+    })
+
     it.each(['neutral', 'success', 'danger'] as const)(
         'renders tone %s',
         async (tone) => {

@@ -1,7 +1,7 @@
-import { Button, Card, StatusBanner, YoText, useTheme } from '@yo/ui'
-import { useState } from 'react'
+import { Button, Card, YoText, useTheme } from '@yo/ui'
 import { Alert, View } from 'react-native'
 import { ErrorNotice } from '../../components/ErrorNotice'
+import { useNotification } from '../../components/Notifications'
 import { Screen } from '../../components/Screen'
 import { useYo } from '../../composition/YoProvider'
 import { ko } from '../../copy/ko'
@@ -17,20 +17,22 @@ export function BackupScreen() {
     const app = useYo()
     const theme = useTheme()
     const action = useAction()
-    const [notice, setNotice] = useState<string | undefined>(undefined)
+    const showNotification = useNotification()
 
     const exportNow = () =>
         void action
             .run(() => app.exportBackup.execute({}))
             .then((done) => {
                 if (done?.ok)
-                    setNotice(ko.backup.exported(done.value.file.fileName))
+                    showNotification(
+                        ko.backup.exported(done.value.file.fileName)
+                    )
             })
     const importNow = () =>
         void action
             .run(() => app.importBackup.execute())
             .then((done) => {
-                if (done?.ok) setNotice(ko.backup.imported)
+                if (done?.ok) showNotification(ko.backup.imported)
             })
     const confirmImport = () =>
         Alert.alert(ko.backup.import, ko.backup.importHint, [
@@ -47,7 +49,6 @@ export function BackupScreen() {
             <YoText variant="body" tone="secondary">
                 {ko.backup.subtitle}
             </YoText>
-            {notice ? <StatusBanner tone="success" message={notice} /> : null}
             {action.error ? <ErrorNotice error={action.error} /> : null}
             <Card title={ko.backup.export}>
                 <View style={{ gap: theme.spacing.md }}>

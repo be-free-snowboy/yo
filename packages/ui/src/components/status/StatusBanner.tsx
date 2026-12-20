@@ -68,6 +68,7 @@ export function StatusBanner({
                 {
                     backgroundColor: withAlpha(color, 0.2),
                     borderColor: withAlpha(color, 0.45),
+                    borderRadius: theme.radii.pill,
                     paddingVertical: large ? 12 : 8,
                     paddingHorizontal: large ? 20 : 14,
                     gap: large ? 10 : 6,
@@ -87,6 +88,7 @@ export function StatusBanner({
                 weight="700"
                 color={color}
                 numberOfLines={2}
+                style={styles.message}
             >
                 {message}
             </YoText>
@@ -99,7 +101,8 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         alignSelf: 'center',
-        borderRadius: 999,
+        maxWidth: '100%',
         borderWidth: StyleSheet.hairlineWidth,
     },
+    message: { flexShrink: 1, minWidth: 0 },
 })

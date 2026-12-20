@@ -1,6 +1,7 @@
 import type { YoApplication } from '@yo/application'
 import { HapticsProvider, ThemeProvider } from '@yo/ui'
 import { createContext, useContext, type ReactNode } from 'react'
+import { NotificationProvider } from '../components/Notifications'
 import type { DeviceServices, YoContainer } from './container'
 
 const ContainerContext = createContext<YoContainer | undefined>(undefined)
@@ -27,7 +28,7 @@ export function YoProvider({
                 {...(reduceMotion !== undefined ? { reduceMotion } : {})}
             >
                 <HapticsProvider haptics={container.haptics}>
-                    {children}
+                    <NotificationProvider>{children}</NotificationProvider>
                 </HapticsProvider>
             </ThemeProvider>
         </ContainerContext.Provider>

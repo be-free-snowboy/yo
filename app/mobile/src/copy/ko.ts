@@ -29,6 +29,9 @@ export const ko = {
         title: '준비하는 중',
         failed: '앱을 시작하지 못했어요',
     },
+    notification: {
+        dismiss: '알림 닫기',
+    },
     rings: {
         volume: '운동량',
         achievement: '목표 달성',

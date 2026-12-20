@@ -9,17 +9,16 @@ import {
     Card,
     PillBadge,
     StatTile,
-    StatusBanner,
     TrendChart,
     YoText,
     useTheme,
 } from '@yo/ui'
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router'
-import { useState } from 'react'
 import { Alert, View } from 'react-native'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { GoalEditor } from '../../components/GoalEditor'
 import { LoadingState } from '../../components/LoadingState'
+import { useNotification } from '../../components/Notifications'
 import { Screen } from '../../components/Screen'
 import { useYo } from '../../composition/YoProvider'
 import { ko } from '../../copy/ko'
@@ -74,7 +73,7 @@ function Detail({
     const router = useRouter()
     const theme = useTheme()
     const action = useAction()
-    const [saved, setSaved] = useState(false)
+    const showNotification = useNotification()
     const tile = toExerciseTile(summary)
     const goal = summary.goal
     const weeks = progress?.trend.weeks ?? []
@@ -98,7 +97,7 @@ function Detail({
             )
             .then((done) => {
                 if (done?.ok) {
-                    setSaved(true)
+                    showNotification(ko.exercises.goalSaved)
                     reload()
                 }
             })
@@ -131,9 +130,6 @@ function Detail({
                 <PillBadge label={tile.status.label} tone={tile.status.tone} />
             </View>
             {action.error ? <ErrorNotice error={action.error} /> : null}
-            {saved ? (
-                <StatusBanner tone="success" message={ko.exercises.goalSaved} />
-            ) : null}
             {goal ? (
                 <Card
                     title={`${ko.exercises.goal} · ${formatDose(goal.sets, goal.target)}`}
