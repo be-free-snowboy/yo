@@ -1,6 +1,7 @@
 import { useTheme } from '@yo/ui'
 import { DarkTheme, Stack, ThemeProvider } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
+import { Platform } from 'react-native'
 import { AppBootstrap } from '../src/composition/AppBootstrap'
 import { createMobileContainer } from '../src/composition/create-mobile-container'
 import { StartupEffects } from '../src/composition/StartupEffects'
@@ -21,6 +22,9 @@ export default function RootLayout() {
 
 function RootStack() {
     const theme = useTheme()
+    // The iOS form sheet can collapse a scroll view when it has a pinned footer.
+    const questionnairePresentation =
+        Platform.OS === 'ios' ? 'modal' : 'formSheet'
     const navigationTheme = {
         ...DarkTheme,
         colors: {
@@ -50,7 +54,7 @@ function RootStack() {
                 <Stack.Screen
                     name="readiness"
                     options={{
-                        presentation: 'formSheet',
+                        presentation: questionnairePresentation,
                         sheetAllowedDetents: [0.75, 1],
                         sheetGrabberVisible: true,
                     }}
@@ -72,7 +76,7 @@ function RootStack() {
                 <Stack.Screen
                     name="morning-pain"
                     options={{
-                        presentation: 'formSheet',
+                        presentation: questionnairePresentation,
                         sheetAllowedDetents: [0.6, 1],
                         sheetGrabberVisible: true,
                     }}

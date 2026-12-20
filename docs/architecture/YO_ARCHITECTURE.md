@@ -607,8 +607,8 @@ All of time, randomness, sleeping, hashing, HTTP and secrets enter through ports
   stack with a large title (exercise detail, calendar day, AI 연결, 백업 and 실행 계획 are
   pushed with swipe back). Modal flows on the root stack: 처음 시작 and the workout run
   and summary as full-screen modals without swipe-to-dismiss, the readiness check and
-  the next-morning pain question as form sheets, 주간 리뷰, 운동 등록 and 동작 등록 as
-  modals. Route files only re-export screens from `src/screens`.
+  the next-morning pain question as iOS modals and Android form sheets, and 주간 리뷰,
+  운동 등록 and 동작 등록 as modals. Route files only re-export screens from `src/screens`.
 - **Layout of `app/mobile/src`.**
 
     | Folder         | Contents                                                                                                                                                                                                                                                                          |
