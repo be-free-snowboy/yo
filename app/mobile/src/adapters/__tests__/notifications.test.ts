@@ -15,7 +15,11 @@ jest.mock('expo-notifications', () => ({
 const mocked = jest.mocked(Notifications)
 
 describe('ExpoNotificationScheduler', () => {
-    beforeEach(() => jest.clearAllMocks())
+    beforeEach(() => {
+        jest.clearAllMocks()
+        jest.useFakeTimers({ now: 0 })
+    })
+    afterEach(() => jest.useRealTimers())
 
     it('cancels only the pending notifications under the prefix', async () => {
         mocked.getAllScheduledNotificationsAsync.mockResolvedValue([
@@ -80,5 +84,45 @@ describe('ExpoNotificationScheduler', () => {
             { id: 'x', at: 1, title: 't', body: 'b' },
         ])
         expect(mocked.scheduleNotificationAsync).not.toHaveBeenCalled()
+    })
+
+    it('skips phase alerts whose iOS deadline expired during the permission prompt', async () => {
+        mocked.getPermissionsAsync.mockResolvedValue({
+            granted: false,
+            canAskAgain: true,
+        } as never)
+        mocked.requestPermissionsAsync.mockImplementationOnce(async () => {
+            jest.setSystemTime(2500)
+            return { granted: true } as never
+        })
+
+        await new ExpoNotificationScheduler().schedule([
+            { id: 'yo.phase-end.0.0.prepare', at: 1000, title: 't', body: 'b' },
+            { id: 'yo.phase-end.0.0.work', at: 2999, title: 't', body: 'b' },
+            { id: 'yo.phase-end.0.1.rest', at: 5000, title: 't', body: 'b' },
+        ])
+        expect(
+            mocked.scheduleNotificationAsync.mock.calls.map(
+                ([n]) => n.identifier
+            )
+        ).toEqual(['yo.phase-end.0.1.rest'])
+    })
+
+    it('keeps scheduling after a phase alert expires inside the native call', async () => {
+        mocked.getPermissionsAsync.mockResolvedValue({ granted: true } as never)
+        mocked.scheduleNotificationAsync.mockImplementationOnce(async () => {
+            jest.setSystemTime(1500)
+            throw new Error('The notification interval must be positive')
+        })
+
+        await new ExpoNotificationScheduler().schedule([
+            { id: 'yo.phase-end.0.0.prepare', at: 1000, title: 't', body: 'b' },
+            { id: 'yo.phase-end.0.0.work', at: 5000, title: 't', body: 'b' },
+        ])
+        expect(
+            mocked.scheduleNotificationAsync.mock.calls.map(
+                ([n]) => n.identifier
+            )
+        ).toEqual(['yo.phase-end.0.0.prepare', 'yo.phase-end.0.0.work'])
     })
 })

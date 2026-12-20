@@ -30,18 +30,27 @@ export class ExpoNotificationScheduler implements NotificationScheduler {
         if (notifications.length === 0 || !(await this.allowed())) return
         await this.ensureChannels()
         for (const n of notifications) {
+            // A permission prompt can outlast the preparation phase. Expo on iOS
+            // rounds date triggers down to whole seconds and rejects expired dates.
+            const deadline =
+                Platform.OS === 'ios' ? Math.floor(n.at / 1000) * 1000 : n.at
+            if (deadline <= Date.now()) continue
             const channelId = n.id.startsWith(PHASE_END_ID_PREFIX)
                 ? NotificationChannels.workout.id
                 : NotificationChannels.reminders.id
-            await scheduleNotificationAsync({
-                identifier: n.id,
-                content: { title: n.title, body: n.body, sound: true },
-                trigger: {
-                    type: SchedulableTriggerInputTypes.DATE,
-                    date: n.at,
-                    channelId,
-                },
-            })
+            try {
+                await scheduleNotificationAsync({
+                    identifier: n.id,
+                    content: { title: n.title, body: n.body, sound: true },
+                    trigger: {
+                        type: SchedulableTriggerInputTypes.DATE,
+                        date: n.at,
+                        channelId,
+                    },
+                })
+            } catch (error) {
+                if (deadline > Date.now()) throw error
+            }
         }
     }
 
