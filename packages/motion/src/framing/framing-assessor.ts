@@ -145,8 +145,7 @@ export class FramingAssessor {
         const noRoomForLegs =
             ankle.visibility < MIN_VISIBILITY &&
             hip.y + LEG_IN_TORSOS * torso > 1 - 2 * this.options.edge
-        const feetOut =
-            this.below(ankle) || this.below(knee) || noRoomForLegs
+        const feetOut = this.below(ankle) || this.below(knee) || noRoomForLegs
         const headOut = head.y < this.options.edge
         if (headOut && (feetOut || this.below(hip))) return 'tooClose'
         const side = this.sideways(box)
@@ -183,9 +182,7 @@ export class FramingAssessor {
         // The picture's left is the user's right: a body cut on the left moves left.
         if (left) return 'moveLeft'
         if (right) return 'moveRight'
-        if (
-            [shoulder, hip, knee].some((j) => j.visibility < MIN_VISIBILITY)
-        )
+        if ([shoulder, hip, knee].some((j) => j.visibility < MIN_VISIBILITY))
             return 'unclear'
         if (box.right - box.left < this.options.minExtent) return 'tooFar'
         return null

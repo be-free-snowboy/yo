@@ -232,16 +232,17 @@ describe('M3 / M7 / M8 — the 10 Hz gate', () => {
 
     it('a camera that never delivers a frame is detected by ticking', () => {
         const tracker = new CameraSetTracker(starter('squat'), 10)
-        const levels: string[] = []
-        for (let t = 0; t <= 10_000; t += 500)
+        const levels: [number, string][] = []
+        for (let t = 0; t <= 14_000; t += 500)
             for (const e of tracker.tick(t))
-                if (e.type === 'rate') levels.push(e.to)
-        expect(levels).toEqual(['degraded', 'fallback'])
+                if (e.type === 'rate') levels.push([t, e.to])
+        // Opening the camera is given 12 s; one still silent then has failed.
+        expect(levels).toEqual([[12_000, 'fallback']])
     })
 
     it('a shared monitor keeps the fallback verdict across the sets of a workout', () => {
         const monitor = new InferenceRateMonitor()
-        for (let t = 0; t <= 10_000; t += 500) monitor.evaluate(t)
+        for (let t = 0; t <= 14_000; t += 500) monitor.evaluate(t)
         expect(monitor.currentLevel).toBe('fallback')
         const next = new CameraSetTracker(
             starter('squat'),
@@ -250,7 +251,7 @@ describe('M3 / M7 / M8 — the 10 Hz gate', () => {
             { rateMonitor: monitor }
         )
         expect(next.isTapCounting).toBe(true)
-        expect(next.tap(11_000).map((e) => e.type)).toEqual([
+        expect(next.tap(15_000).map((e) => e.type)).toEqual([
             'started',
             'tapped',
         ])

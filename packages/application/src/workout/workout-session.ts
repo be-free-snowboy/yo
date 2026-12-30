@@ -471,7 +471,11 @@ export class WorkoutSessionService {
                 a.journal = { ...a.journal, handCounting: false }
                 await this.persist(a)
                 await this.syncCounting(a)
-                if (manual && a.camera && sameCursor(manual.cursor, a.camera.cursor))
+                if (
+                    manual &&
+                    a.camera &&
+                    sameCursor(manual.cursor, a.camera.cursor)
+                )
                     for (let i = 0; i < manual.count; i++)
                         a.camera.coach.counter.tap(now)
             }

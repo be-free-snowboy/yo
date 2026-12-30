@@ -87,7 +87,7 @@ describe('journey: a rehab user with a sore knee (weeks 1–3)', () => {
             'ex.wall-push-up',
         ])
         expect(screen.items.map((i) => i.sets)).toEqual([1, 1, 1, 1])
-        // Starters are counted by hand until their 5-rep trial.
+        // Not learned yet: the camera learns them in the first set.
         expect(
             screen.items.filter((i) => i.needsTrial).map((i) => i.exerciseId)
         ).toEqual(['ex.glute-bridge', 'ex.wall-push-up'])
@@ -119,7 +119,7 @@ describe('journey: a rehab user with a sore knee (weeks 1–3)', () => {
             screen.items.map((i) => [i.exerciseId, i.mode, i.needsTrial])
         ).toEqual([
             ['ex.march', 'timer', false],
-            ['ex.glute-bridge', 'manual', true],
+            ['ex.glute-bridge', 'camera', true],
             ['ex.bird-dog', 'timer', false],
             ['ex.wall-push-up', 'camera', false],
         ])
@@ -131,7 +131,7 @@ describe('journey: a rehab user with a sore knee (weeks 1–3)', () => {
         workouts.push(record)
         expect(record.sets.map((s) => [s.exerciseId, s.mode])).toEqual([
             ['ex.march', 'timer'],
-            ['ex.glute-bridge', 'manual'],
+            ['ex.glute-bridge', 'camera'],
             ['ex.bird-dog', 'timer'],
             ['ex.wall-push-up', 'camera'],
         ])
@@ -183,9 +183,11 @@ describe('journey: a rehab user with a sore knee (weeks 1–3)', () => {
         phone.at('2026-12-04', '19:00')
         const started = ok(await phone.app.workout.start(start))
         const upToPushUps = await play(phone, started, undefined, {
-            until: (v) => v.phase === 'work' && v.mode === 'camera',
+            until: (v) =>
+                v.phase === 'work' && v.exerciseId === 'ex.wall-push-up',
         })
-        expect(upToPushUps.view.exerciseId).toBe('ex.wall-push-up')
+        // The glute bridge was counted by hand; the camera is wanted back.
+        ok(await phone.app.workout.retryCamera())
         // Six push-ups in front of the camera, then the OS kills the app.
         const frames = wallPushUpFrames(6, phone.clock.now(), {
             seed: 41,
@@ -263,7 +265,7 @@ describe('journey: a rehab user with a sore knee (weeks 1–3)', () => {
             screen.items.map((i) => [i.exerciseId, i.target, i.mode])
         ).toEqual([
             ['ex.march', { type: 'time', seconds: 125 }, 'timer'],
-            ['ex.glute-bridge', { type: 'reps', reps: 10 }, 'manual'],
+            ['ex.glute-bridge', { type: 'reps', reps: 10 }, 'camera'],
             ['ex.bird-dog', { type: 'time', seconds: 42 }, 'timer'],
             ['ex.wall-push-up', { type: 'reps', reps: 10 }, 'camera'],
         ])

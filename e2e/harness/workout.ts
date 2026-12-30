@@ -1,6 +1,6 @@
 import type { StartWorkoutRequest, WorkoutView } from '@yo/application'
 import type { ExerciseId, SessionId } from '@yo/domain'
-import { framesFor } from './camera'
+import { canPerform, framesFor } from './camera'
 import type { Phone } from './phone'
 
 /** Lets the background writes of a frame burst (the saved set progress) land. */
@@ -59,7 +59,15 @@ export async function playSet(
         phone.clock.advance(seconds * 1000)
         return unwrapView(await app.workout.skip())
     }
-    if (view.mode === 'camera') {
+    // Every counted exercise opens the camera now. One this harness cannot perform (or a
+    // person who prefers it) is switched to counting by hand on the run screen.
+    const byHand =
+        view.mode === 'camera' &&
+        (action?.kind === 'tap' || !canPerform(view.exerciseId!))
+    if (byHand) unwrapView(await app.workout.countByHand())
+    if (view.mode === 'camera' && !byHand) {
+        // The choice holds for the rest of the workout until the camera is asked for again.
+        if (view.tapCounting) unwrapView(await app.workout.retryCamera())
         const reps =
             action?.kind === 'camera' ? (action.reps ?? target) : target
         const frames = framesFor(view.exerciseId!, reps ?? 0, {

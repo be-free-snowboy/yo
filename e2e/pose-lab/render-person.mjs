@@ -65,7 +65,15 @@ function room(cx, light) {
     cx.fillStyle = '#4c6b4a'
     for (let i = 0; i < 6; i++) {
         cx.beginPath()
-        cx.ellipse(W * 0.93 + Math.cos(i) * 18, H * (0.66 + i * 0.02), 11, 36, i, 0, 7)
+        cx.ellipse(
+            W * 0.93 + Math.cos(i) * 18,
+            H * (0.66 + i * 0.02),
+            11,
+            36,
+            i,
+            0,
+            7
+        )
         cx.fill()
     }
     if (light < 1) {
@@ -131,7 +139,15 @@ function person(cx, pose, view) {
     cx.fill()
     cx.fillStyle = '#2a1c16'
     cx.beginPath()
-    cx.ellipse(hx - 0.012 * px, hy - 0.03 * px, 0.1 * px, 0.1 * px, 0, Math.PI * 0.8, Math.PI * 1.95)
+    cx.ellipse(
+        hx - 0.012 * px,
+        hy - 0.03 * px,
+        0.1 * px,
+        0.1 * px,
+        0,
+        Math.PI * 0.8,
+        Math.PI * 1.95
+    )
     cx.fill()
     cx.beginPath()
     cx.arc(at(2)[0] - 0.012 * px, at(2)[1], 0.009 * px, 0, 7)
@@ -147,7 +163,26 @@ for (const [name, scenario] of Object.entries(SCENARIOS)) {
     const video = join(outDir, `${name}.mp4`)
     const ffmpeg = spawn(
         'ffmpeg',
-        ['-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-r', String(FPS), '-i', '-', '-pix_fmt', 'yuv420p', '-crf', '24', video],
+        [
+            '-y',
+            '-loglevel',
+            'error',
+            '-f',
+            'rawvideo',
+            '-pix_fmt',
+            'rgba',
+            '-s',
+            `${W}x${H}`,
+            '-r',
+            String(FPS),
+            '-i',
+            '-',
+            '-pix_fmt',
+            'yuv420p',
+            '-crf',
+            '24',
+            video,
+        ],
         { stdio: ['pipe', 'inherit', 'inherit'] }
     )
     for (let i = 0; i < (script.ms / 1000) * FPS; i++) {
@@ -169,5 +204,5 @@ for (const [name, scenario] of Object.entries(SCENARIOS)) {
         join(outDir, `${name}.truth.json`),
         JSON.stringify({ name, ms: script.ms, fps: FPS, reps: script.reps })
     )
-    console.log(name, `${script.ms / 1000}s`, `${script.reps.length} reps`)
+    process.stdout.write(name, `${script.ms / 1000}s`, `${script.reps.length} reps`)
 }

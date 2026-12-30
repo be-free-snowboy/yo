@@ -18,6 +18,11 @@ export interface RepReview {
     /** It reached the mark, so it is a full repetition. */
     readonly full: boolean
     readonly issues: readonly FormIssue[]
+    /**
+     * Rules whose joints were not clear long enough to judge. Not a fault, and not good
+     * form either: nothing may be concluded from them.
+     */
+    readonly unseen: readonly FormIssue[]
 }
 
 /** What the skeleton should highlight right now. */
@@ -57,6 +62,9 @@ interface Tally {
     readonly rule: FormRule
     broken: boolean
     brokenSince: number | undefined
+    /** Frames of the deeper part in which the rule could and could not be measured. */
+    measured: number
+    missed: number
 }
 
 /**
@@ -84,6 +92,8 @@ export class FormMonitor {
             rule,
             broken: false,
             brokenSince: undefined,
+            measured: 0,
+            missed: 0,
         }))
     }
 
@@ -105,6 +115,8 @@ export class FormMonitor {
         for (const t of this.tallies) {
             t.broken = false
             t.brokenSince = undefined
+            t.measured = 0
+            t.missed = 0
         }
     }
 
@@ -127,7 +139,11 @@ export class FormMonitor {
         if (level.progress >= judgeFrom)
             for (const t of this.tallies) {
                 const value = t.rule.measure(pose)
-                if (value === null) continue
+                if (value === null) {
+                    t.missed += 1
+                    continue
+                }
+                t.measured += 1
                 if (value <= t.rule.limit) {
                     t.brokenSince = undefined
                     continue
@@ -136,8 +152,7 @@ export class FormMonitor {
                 if (at - t.brokenSince >= faultMs) t.broken = true
             }
         const lasting = this.tallies.find(
-            (t) =>
-                t.brokenSince !== undefined && at - t.brokenSince >= faultMs
+            (t) => t.brokenSince !== undefined && at - t.brokenSince >= faultMs
         )
         this.fault = lasting
             ? { issue: lasting.rule.issue, joints: lasting.rule.joints }
@@ -161,6 +176,10 @@ export class FormMonitor {
             issues.push('depth')
         // A half movement is quick by nature: rushing is only judged on full ones.
         if (full && durationMs < this.profile.minTempoMs) issues.push('tempo')
-        return { at, durationMs, peak: this.peak, full, issues }
+        // A fault that was seen stands; otherwise most of the movement must have been clear.
+        const unseen = this.tallies
+            .filter((t) => !t.broken && t.measured <= t.missed)
+            .map((t) => t.rule.issue)
+        return { at, durationMs, peak: this.peak, full, issues, unseen }
     }
 }

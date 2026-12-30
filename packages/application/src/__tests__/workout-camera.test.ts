@@ -95,7 +95,13 @@ describe('WorkoutSessionService — camera sets (P1: never touched)', () => {
         const t = createTestApplication()
         await seed(t.repos, [{ key: 'step-up', sets: 1, reps: 3 }])
         await t.app.workout.start({ cameraAvailable: true })
+        // Starting the camera takes time: that alone is not slowness.
         for (let i = 0; i < 10; i++) {
+            t.clock.advance(1000)
+            await t.app.workout.tick()
+        }
+        expect(t.app.workout.view()?.rateLevel).toBe('normal')
+        for (let i = 0; i < 3; i++) {
             t.clock.advance(1000)
             await t.app.workout.tick()
         }
@@ -114,19 +120,39 @@ describe('WorkoutSessionService — camera sets (P1: never touched)', () => {
         expect(log).toMatchObject({ achieved: 3, countedBy: 'manual' })
     })
 
-    it('refuses camera counting with an uncalibrated starter: counted by hand until the trial runs', async () => {
+    it('learns an exercise it has not seen in its first set, without a separate trial', async () => {
+        const t = createTestApplication()
+        await seed(t.repos, [
+            { key: 'step-up', sets: 1, reps: 6, template: 'starter' },
+        ])
+        const start = (
+            await t.app.workout.start({ cameraAvailable: true })
+        ).unwrap()
+        expect(start.mode).toBe('camera')
+        expect(t.pose.running).toBe(true)
+        const frames = stepUps(6, t.clock.now())
+        t.clock.set(frames.at(-1)!.timestampMs)
+        t.pose.emit(frames)
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        const log = (
+            await t.repos.sessions.between(t.clock.today(), t.clock.today())
+        )[0]?.setLogs[0]
+        expect(log).toMatchObject({ achieved: 6, countedBy: 'camera' })
+        const learned = (await t.app.today.execute({ cameraAvailable: true }))
+            .unwrap()
+            .items.find((i) => i.exerciseId === 'ex.step-up')
+        expect(learned?.needsTrial).toBe(false)
+    })
+
+    it('without a camera a new exercise is counted by hand', async () => {
         const t = createTestApplication()
         await seed(t.repos, [
             { key: 'step-up', sets: 1, reps: 3, template: 'starter' },
         ])
         const start = (
-            await t.app.workout.start({ cameraAvailable: true })
+            await t.app.workout.start({ cameraAvailable: false })
         ).unwrap()
         expect(start.mode).toBe('manual')
-        expect(start.trialRequired).toEqual(['ex.step-up'])
-        expect(start.phase).toBe('prepare')
-        expect(t.pose.running).toBe(false)
-        expect(t.keepAwake.active.size).toBe(0)
         await t.app.workout.skip()
         expect((await t.app.workout.tap()).unwrap().count).toBe(1)
         expect((await t.app.workout.adjust(-1)).unwrap().count).toBe(0)

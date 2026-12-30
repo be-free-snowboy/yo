@@ -73,10 +73,10 @@ describe('GetTodayOverview (오늘 화면)', () => {
         expect(today.minimumSession.available).toBe(true)
         expect(today.minimumSession.estimatedSeconds).toBeLessThanOrEqual(300)
         expect(today.reviewDue).toBe(false)
-        // A starter template is never used by the camera before its trial.
+        // Not learned yet: the camera learns it in the first set.
         const stepUp = today.items.find((i) => i.exerciseId === 'ex.step-up')
         expect(stepUp?.needsTrial).toBe(true)
-        expect(stepUp?.mode).toBe('manual')
+        expect(stepUp?.mode).toBe('camera')
     })
 
     it('uses the camera for calibrated templates when the camera is available', async () => {

@@ -59,11 +59,7 @@ export function trunkLean(pose: NormalizedPose): number | null {
  * (0 = straight), on the side the camera sees better.
  */
 export function bodyLineBreak(pose: NormalizedPose): number | null {
-    const side = clearerSide(pose, [
-        L.LEFT_SHOULDER,
-        L.LEFT_HIP,
-        L.LEFT_ANKLE,
-    ])
+    const side = clearerSide(pose, [L.LEFT_SHOULDER, L.LEFT_HIP, L.LEFT_ANKLE])
     if (!side) return null
     const { x, y } = NormalizedPoses
     const [s, h, a] = side as [number, number, number]

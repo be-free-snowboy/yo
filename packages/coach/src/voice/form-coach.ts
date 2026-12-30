@@ -6,6 +6,8 @@ export interface ReviewedRep {
     /** It was a full repetition (it reached the counting mark). */
     readonly full: boolean
     readonly issues: readonly FormCue[]
+    /** What could not be judged: neither a fault nor good form. */
+    readonly unseen?: readonly FormCue[]
 }
 
 export type CoachReaction =
@@ -73,14 +75,21 @@ export class FormCoach {
     review(rep: ReviewedRep): CoachReaction | null {
         const issues = this.relevant(rep)
         this.reps += 1
-        if (issues.length === 0) this.clean += 1
-        for (const cue of issues) this.seen.set(cue, (this.seen.get(cue) ?? 0) + 1)
+        const unseen = rep.unseen ?? []
+        if (issues.length === 0 && unseen.length === 0) this.clean += 1
+        for (const cue of issues)
+            this.seen.set(cue, (this.seen.get(cue) ?? 0) + 1)
         this.recent.push({ ...rep, issues })
         if (this.recent.length > RECENT) this.recent.shift()
         if (this.last) this.last.reps += 1
 
         const awaited = this.awaiting
-        if (awaited && !issues.includes(awaited) && rep.full) {
+        if (
+            awaited &&
+            !issues.includes(awaited) &&
+            !unseen.includes(awaited) &&
+            rep.full
+        ) {
             this.awaiting = undefined
             if (issues.length === 0) return { kind: 'fixed', cue: awaited }
         }

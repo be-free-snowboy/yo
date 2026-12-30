@@ -178,7 +178,9 @@ export class CameraSupervisor {
                     )
                     // The first inference also loads the model: allow it the start time.
                     const limit =
-                        this.lastFrameAt === undefined ? startTimeoutMs : stallMs
+                        this.lastFrameAt === undefined
+                            ? startTimeoutMs
+                            : stallMs
                     if (now - last >= limit) {
                         this.restart(now)
                         return

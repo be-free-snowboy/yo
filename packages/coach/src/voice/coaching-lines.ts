@@ -26,25 +26,21 @@ export type FormCue = 'depth' | 'trunk' | 'hips' | 'tempo'
 const line = (say: string, show: string): CoachLine =>
     Object.freeze({ say, show })
 
-export const SETUP_LINES: Readonly<Record<SetupCue, CoachLine>> = Object.freeze({
-    noPerson: line('화면 안으로 들어와 주세요.', '화면 안으로 와 주세요'),
-    tooClose: line('두 걸음 뒤로 가 주세요.', '두 걸음 뒤로'),
-    headOut: line(
-        '머리가 잘려요. 한 걸음 뒤로 가 주세요.',
-        '한 걸음 뒤로'
-    ),
-    feetOut: line(
-        '발까지 보이게 한 걸음 뒤로 가 주세요.',
-        '한 걸음 뒤로'
-    ),
-    moveLeft: line('왼쪽으로 조금 옮겨 주세요.', '왼쪽으로 조금'),
-    moveRight: line('오른쪽으로 조금 옮겨 주세요.', '오른쪽으로 조금'),
-    tooFar: line('한 걸음 앞으로 와 주세요.', '한 걸음 앞으로'),
-    unclear: line(
-        '몸이 흐릿하게 보여요. 불을 켜거나 조명 쪽을 봐 주세요.',
-        '조금 더 밝은 곳에서'
-    ),
-})
+export const SETUP_LINES: Readonly<Record<SetupCue, CoachLine>> = Object.freeze(
+    {
+        noPerson: line('화면 안으로 들어와 주세요.', '화면 안으로 와 주세요'),
+        tooClose: line('두 걸음 뒤로 가 주세요.', '두 걸음 뒤로'),
+        headOut: line('머리가 잘려요. 한 걸음 뒤로 가 주세요.', '한 걸음 뒤로'),
+        feetOut: line('발까지 보이게 한 걸음 뒤로 가 주세요.', '한 걸음 뒤로'),
+        moveLeft: line('왼쪽으로 조금 옮겨 주세요.', '왼쪽으로 조금'),
+        moveRight: line('오른쪽으로 조금 옮겨 주세요.', '오른쪽으로 조금'),
+        tooFar: line('한 걸음 앞으로 와 주세요.', '한 걸음 앞으로'),
+        unclear: line(
+            '몸이 흐릿하게 보여요. 불을 켜거나 조명 쪽을 봐 주세요.',
+            '조금 더 밝은 곳에서'
+        ),
+    }
+)
 
 const GENERIC_FORM: Readonly<Record<FormCue, CoachLine>> = Object.freeze({
     depth: line('조금 더 크게 움직여요.', '조금 더 크게'),

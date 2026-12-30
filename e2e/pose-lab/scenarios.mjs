@@ -7,7 +7,11 @@ const deg = (x) => (x * Math.PI) / 180
 const clamp = (t) => Math.min(1, Math.max(0, t))
 const smooth = (t) => clamp(t) ** 2 * (3 - 2 * clamp(t))
 const plateau = (p, a, b, c, d) =>
-    p < b ? smooth((p - a) / (b - a)) : p <= c ? 1 : 1 - smooth((p - c) / (d - c))
+    p < b
+        ? smooth((p - a) / (b - a))
+        : p <= c
+          ? 1
+          : 1 - smooth((p - c) / (d - c))
 
 const VIEW = { scale: 0.42, ground: 0.93, x: 0.02, turn: 0.35, light: 1 }
 
@@ -40,13 +44,20 @@ const stepUp = (m, p, { box = 0.2 } = {}) => {
     const lead = plateau(p, 0, 0.15, 0.85, 1)
     const trail = plateau(p, 0.3, 0.45, 0.55, 0.7)
     const ah = m.dims.ankleHeight
-    const arc = (a, b) => (p > a && p < b ? Math.sin(((p - a) / (b - a)) * Math.PI) * 0.12 : 0)
+    const arc = (a, b) =>
+        p > a && p < b ? Math.sin(((p - a) / (b - a)) * Math.PI) * 0.12 : 0
     return {
         ...base,
         hip: { x: rise * 0.3, y: base.hip.y + rise * box },
         trunkLean: deg(3 + 12 * Math.sin(Math.PI * rise)),
-        leftAnkle: { x: 0.02 + lead * 0.3, y: ah + lead * box + arc(0, 0.15) + arc(0.85, 1) },
-        rightAnkle: { x: -0.02 + trail * 0.3, y: ah + trail * box + arc(0.3, 0.45) + arc(0.55, 0.7) },
+        leftAnkle: {
+            x: 0.02 + lead * 0.3,
+            y: ah + lead * box + arc(0, 0.15) + arc(0.85, 1),
+        },
+        rightAnkle: {
+            x: -0.02 + trail * 0.3,
+            y: ah + trail * box + arc(0.3, 0.45) + arc(0.55, 0.7),
+        },
     }
 }
 
@@ -61,9 +72,18 @@ function script(m, segments) {
             plan.push({ ...s, from: end, to: end + s.ms })
             end += s.ms
             if (s.move === 'squat' || s.move === 'step')
-                reps.push({ end, full: s.full ?? true, ...(s.tag ? { tag: s.tag } : {}) })
+                reps.push({
+                    end,
+                    full: s.full ?? true,
+                    ...(s.tag ? { tag: s.tag } : {}),
+                })
             if (s.pause) {
-                plan.push({ move: 'still', view: s.view, from: end, to: end + s.pause })
+                plan.push({
+                    move: 'still',
+                    view: s.view,
+                    from: end,
+                    to: end + s.pause,
+                })
                 end += s.pause
             }
         }
@@ -82,21 +102,40 @@ function script(m, segments) {
             const p = clamp((t - s.from) / (s.to - s.from))
             const k = smooth(Math.min(1, (t - s.from) / 1200))
             const view = Object.fromEntries(
-                Object.keys(VIEW).map((key) => [key, s.start[key] + (s.end[key] - s.start[key]) * k])
+                Object.keys(VIEW).map((key) => [
+                    key,
+                    s.start[key] + (s.end[key] - s.start[key]) * k,
+                ])
             )
             // Nobody stands perfectly still.
             view.x += Math.sin(t / 900) * 0.004
             if (s.move === 'away') return { view }
             const pose =
-                s.move === 'squat' ? squat(m, p, s) : s.move === 'step' ? stepUp(m, p, s) : standing(m)
+                s.move === 'squat'
+                    ? squat(m, p, s)
+                    : s.move === 'step'
+                      ? stepUp(m, p, s)
+                      : standing(m)
             return { pose, view }
         },
     }
 }
 
 const still = (ms, view) => ({ move: 'still', ms, ...(view ? { view } : {}) })
-const squats = (count, o = {}) => ({ move: 'squat', count, ms: 2400, pause: 350, ...o })
-const steps = (count, o = {}) => ({ move: 'step', count, ms: 2300, pause: 300, ...o })
+const squats = (count, o = {}) => ({
+    move: 'squat',
+    count,
+    ms: 2400,
+    pause: 350,
+    ...o,
+})
+const steps = (count, o = {}) => ({
+    move: 'step',
+    count,
+    ms: 2300,
+    pause: 300,
+    ...o,
+})
 
 export const SCENARIOS = {
     /** The first set of an exercise: walk in too close, step back, stand, ten squats. */
@@ -118,7 +157,13 @@ export const SCENARIOS = {
             still(5000),
         ]),
     'squat-lean': (m) =>
-        script(m, [still(5500), squats(5), squats(4, { lean: 45, tag: 'trunk' }), squats(3), still(5000)]),
+        script(m, [
+            still(5500),
+            squats(5),
+            squats(4, { lean: 45, tag: 'trunk' }),
+            squats(3),
+            still(5000),
+        ]),
     'squat-walk-off': (m) =>
         script(m, [
             still(5500),
@@ -129,7 +174,8 @@ export const SCENARIOS = {
             squats(4),
             still(5000),
         ]),
-    'squat-dark': (m) => script(m, [still(5500, { light: 0.12 }), squats(8), still(4000)]),
+    'squat-dark': (m) =>
+        script(m, [still(5500, { light: 0.12 }), squats(8), still(4000)]),
     'step-up': (m) => script(m, [still(5500), steps(10), still(5000)]),
     'stand-still': (m) => script(m, [still(30_000)]),
 }

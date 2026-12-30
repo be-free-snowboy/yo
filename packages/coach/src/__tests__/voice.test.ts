@@ -145,10 +145,8 @@ describe('VoiceCuePlanner', () => {
         const toStep = planner.plan(runner.advance(113_000), 113_000)
         expect(toStep[0]?.cue.text).toBe('휴식 30초. 다음은 스텝업.')
         const stepWork = planner.plan(runner.advance(143_000), 143_000)
-        // Camera sets have no deadline: only the start cue.
-        expect(stepWork.map((c) => c.cue.text)).toEqual([
-            '스텝업, 1세트 시작. 15회.',
-        ])
+        // A camera set starts once the user stands still, not when the rest ends.
+        expect(stepWork.map((c) => c.cue.text)).toEqual(['스텝업, 준비.'])
         const end = planner.plan(
             runner
                 .completeSet({ achieved: 15, countedBy: 'camera' }, 180_000)

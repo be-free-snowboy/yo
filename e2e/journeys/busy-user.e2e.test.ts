@@ -87,10 +87,10 @@ describe('journey: a busy user (weeks 1–8)', () => {
         expect(screen.items.map((i) => [i.exerciseId, i.sets, i.mode])).toEqual(
             [
                 ['ex.step-up', 3, 'camera'],
-                ['ex.sit-to-stand', 2, 'manual'],
-                ['ex.glute-bridge', 2, 'manual'],
+                ['ex.sit-to-stand', 2, 'camera'],
+                ['ex.glute-bridge', 2, 'camera'],
                 ['ex.bird-dog', 2, 'timer'],
-                ['ex.incline-push-up', 3, 'manual'],
+                ['ex.incline-push-up', 3, 'camera'],
             ]
         )
         // Monday passes without a workout.

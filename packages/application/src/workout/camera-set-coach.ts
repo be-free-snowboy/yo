@@ -173,7 +173,9 @@ export class CameraSetCoach {
         const cues: VoiceCue[] = []
         const running = this.tracker.isActive
         const blocked =
-            !running && this.isBlocked(framing.issue, at) && !this.hasStartedReps()
+            !running &&
+            this.isBlocked(framing.issue, at) &&
+            !this.hasStartedReps()
         if (!running) cues.push(...this.setupCues(framing.issue, at))
 
         if (blocked) {
@@ -183,7 +185,11 @@ export class CameraSetCoach {
             const wasCounting = this.tracker.startsAt !== undefined
             const events = this.tracker.observeRate(frame)
             if (wasCounting) this.tracker.cancelCountdown()
-            return this.step(events, cues, wasCounting ? { countdown: null } : {})
+            return this.step(
+                events,
+                cues,
+                wasCounting ? { countdown: null } : {}
+            )
         }
         return this.learner
             ? this.learn(this.learner, frame, cues)
@@ -378,6 +384,13 @@ export class CameraSetCoach {
                     .filter((c) => c.at >= from)
             }
             if (event.type === 'countdownCancelled') countdown = null
+            // A movement that did not count is never dropped silently.
+            if (
+                event.type === 'rejected' &&
+                event.reason === 'outOfFrame' &&
+                !this.lost
+            )
+                cues.push(this.input.planner.outOfFrame())
             if (event.type === 'status' && this.tracker.isActive) {
                 if (event.status === 'outOfFrame') {
                     this.lost = true
@@ -435,13 +448,19 @@ export class CameraSetCoach {
         this.learner = new SetCalibrator(template, {
             reps: Math.min(5, Math.max(3, this.input.target || 5)),
         })
-        this.probe = new CameraSetTracker(template, undefined, {}, {
-            rateMonitor: new InferenceRateMonitor(),
-        })
+        this.probe = new CameraSetTracker(
+            template,
+            undefined,
+            {},
+            {
+                rateMonitor: new InferenceRateMonitor(),
+            }
+        )
     }
 
     private seenReps(learner: SetCalibrator): number {
-        const probed = this.probe && !this.probe.isTapCounting ? this.probe.count : 0
+        const probed =
+            this.probe && !this.probe.isTapCounting ? this.probe.count : 0
         return Math.min(learner.target, Math.max(learner.seen, probed))
     }
 

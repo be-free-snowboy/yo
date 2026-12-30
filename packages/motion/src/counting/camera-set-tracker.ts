@@ -232,9 +232,7 @@ export class CameraSetTracker {
         const at = frames.at(-1)?.timestampMs ?? 0
         // Resting for long between the first repetitions must not end the set in replay.
         if (!this.isActive)
-            events.push(
-                ...this.resumeActive(at, Math.max(this.count, 0))
-            )
+            events.push(...this.resumeActive(at, Math.max(this.count, 0)))
         while (this.count < reps) this.counting.tap(at)
         return events
     }
