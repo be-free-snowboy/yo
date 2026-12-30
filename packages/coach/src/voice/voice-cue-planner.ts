@@ -176,11 +176,18 @@ export class VoiceCuePlanner {
                     ? [
                           {
                               at: phase.startedAt,
-                              cue: this.catalog.setStart(
-                                  this.subject(phase.cursor.item),
-                                  phase.cursor.set + 1,
-                                  item.dose.target
-                              ),
+                              // A camera set has not started yet: the user still gets
+                              // into place, and a "시작" now would be wrong.
+                              cue:
+                                  item.mode === 'camera'
+                                      ? this.catalog.prepare(
+                                            this.subject(phase.cursor.item)
+                                        )
+                                      : this.catalog.setStart(
+                                            this.subject(phase.cursor.item),
+                                            phase.cursor.set + 1,
+                                            item.dose.target
+                                        ),
                           },
                       ]
                     : []

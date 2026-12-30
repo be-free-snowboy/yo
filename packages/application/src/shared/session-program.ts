@@ -68,7 +68,7 @@ type Reads = Pick<
 /**
  * Turns the plan into today's workout: the goal *in effect today* for every planned
  * exercise (so an edit or a removed motion template applies at once), the counting mode
- * (camera only with a calibrated template), then the readiness adjustment (P2) and the
+ * (camera for every movement it knows how to watch), then the readiness adjustment (P2) and the
  * 5-minute version (P1). Goals are never rewritten here: only today's dose changes.
  *
  * Pain always wins (P3): an exercise whose latest session this plan week had a red light
@@ -181,7 +181,6 @@ export class SessionProgramComposer {
         const goal = history.currentAt(date) ?? planned
         if (!goal.isCompatibleWith(exercise)) return undefined
         const template = await this.templateOf(exercise)
-        const calibrated = template !== undefined && !template.isStarter()
         if (
             goal.target.type === 'reps' &&
             template?.isStarter() &&
@@ -194,7 +193,7 @@ export class SessionProgramComposer {
             WorkoutProgram.modeFor(
                 goal,
                 exercise,
-                cameraAvailable && calibrated
+                cameraAvailable && template !== undefined
             )
         )
     }

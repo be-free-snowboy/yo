@@ -126,6 +126,10 @@ export class CameraSetTracker {
     private startedAt: number | undefined
     private stoppedAt: number | undefined
     private lastLevel: MovementLevel | null = null
+    /** Frames being counted again must not look like new inferences. */
+    private replaying = false
+    /** Taps counted a part of this set, even if the camera came back later. */
+    private tapped: boolean
 
     constructor(
         spec: CountingSpec,
@@ -148,6 +152,7 @@ export class CameraSetTracker {
         this.rate =
             deps.rateMonitor ?? new InferenceRateMonitor(this.options.rate)
         this.fallenBack = this.rate.currentLevel === 'fallback'
+        this.tapped = this.fallenBack
     }
 
     get rateLevel(): RateLevel {
@@ -189,6 +194,11 @@ export class CameraSetTracker {
         return state.kind === 'countdown' ? state.startsAt : undefined
     }
 
+    /** The user moved out of place: the countdown must begin again. */
+    cancelCountdown(): void {
+        this.activity.rearm()
+    }
+
     /** A first repetition was seen and waits for the second one to confirm it. */
     get hasPendingRep(): boolean {
         return !this.fallenBack && this.counting.hasPendingRep
@@ -197,7 +207,45 @@ export class CameraSetTracker {
     /** The camera cannot be used any more in this set: taps count from here. */
     abandon(): void {
         this.fallenBack = true
+        this.tapped = true
         this.lastLevel = null
+    }
+
+    /** Counts by camera again after it was abandoned; what taps counted stays. */
+    revive(): void {
+        this.fallenBack = false
+        this.rate.rearm()
+        this.counting.discardPending()
+    }
+
+    /**
+     * Counts repetitions the camera already saw (the ones a new user's template was
+     * learned from) and goes on from there. The set is running afterwards.
+     *
+     * @param reps how many repetitions those frames are known to hold.
+     */
+    replay(frames: readonly PoseFrame[], reps: number): TrackerEvent[] {
+        this.replaying = true
+        const events: TrackerEvent[] = []
+        for (const frame of frames) events.push(...this.ingest(frame))
+        this.replaying = false
+        const at = frames.at(-1)?.timestampMs ?? 0
+        // Resting for long between the first repetitions must not end the set in replay.
+        if (!this.isActive)
+            events.push(
+                ...this.resumeActive(at, Math.max(this.count, 0))
+            )
+        while (this.count < reps) this.counting.tap(at)
+        return events
+    }
+
+    private resumeActive(at: number, counted: number): TrackerEvent[] {
+        this.stoppedAt = undefined
+        const started = this.activity.startNow(at, counted)
+        if (this.startedAt !== undefined) return []
+        const events: TrackerEvent[] = []
+        this.begin(started, this.counting.snapshot().count, events)
+        return events
     }
 
     /**
@@ -214,7 +262,7 @@ export class CameraSetTracker {
     ingest(frame: PoseFrame): TrackerEvent[] {
         const events: TrackerEvent[] = []
         const t = frame.timestampMs
-        this.pushRate(this.rate.record(t), events)
+        if (!this.replaying) this.pushRate(this.rate.record(t), events)
         if (this.isStopped || this.fallenBack) return events
 
         const result = this.counting.ingest(frame)
@@ -383,7 +431,7 @@ export class CameraSetTracker {
         return {
             achieved: Math.max(0, this.count),
             corrections: snap.corrections,
-            countedBy: this.fallenBack ? 'manual' : 'camera',
+            countedBy: this.tapped ? 'manual' : 'camera',
             ...(snap.meanRange !== undefined ? { range: snap.meanRange } : {}),
             ...(avgHz !== undefined ? { avgHz } : {}),
             ...(this.startedAt !== undefined
@@ -460,7 +508,7 @@ export class CameraSetTracker {
             farMargin >= this.options.minFarTailMargin
         )
             return undefined
-        this.fallenBack = true
+        this.abandon()
         return { type: 'unreliable', reason: 'restNoise', at, margin }
     }
 
@@ -483,7 +531,7 @@ export class CameraSetTracker {
         events: TrackerEvent[]
     ): void {
         if (!transition) return
-        if (transition.to === 'fallback') this.fallenBack = true
+        if (transition.to === 'fallback') this.abandon()
         events.push({ type: 'rate', ...transition })
     }
 }
