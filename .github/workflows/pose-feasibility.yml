@@ -1,7 +1,7 @@
 name: Pose feasibility
 
 # Runs the experiment of experiments/pose-feasibility on public CC BY 4.0 videos.
-# Standard runner, no secrets, nothing is uploaded but numbers.
+# Standard runner, no secrets. Videos are deleted with the runner; only landmarks are cached.
 on:
     workflow_dispatch:
     pull_request:
@@ -20,7 +20,29 @@ jobs:
     evaluate:
         runs-on: ubuntu-latest
         timeout-minutes: 60
+        strategy:
+            fail-fast: false
+            matrix:
+                model: [lite, full]
+        defaults:
+            run:
+                working-directory: experiments/pose-feasibility
         steps:
             - uses: actions/checkout@v7
-            - name: Fetch the videos
-              run: python3 experiments/pose-feasibility/fetch.py videos
+            - uses: actions/setup-python@v6
+              with:
+                  python-version: '3.12'
+            - run: pip install -r requirements.txt
+            - id: landmarks
+              uses: actions/cache@v4
+              with:
+                  path: experiments/pose-feasibility/landmarks
+                  key: landmarks-${{ matrix.model }}-${{ hashFiles('experiments/pose-feasibility/extract.py', 'experiments/pose-feasibility/fetch.py', 'experiments/pose-feasibility/requirements.txt') }}
+            - if: steps.landmarks.outputs.cache-hit != 'true'
+              name: Read the videos with the pose model
+              run: |
+                  sudo apt-get install -y -qq libegl1 libgles2 > /dev/null
+                  curl -sSfo model.task https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_${{ matrix.model }}/float16/1/pose_landmarker_${{ matrix.model }}.task
+                  python fetch.py videos | tail -1
+                  python extract.py model.task videos landmarks 2>/dev/null
+            - run: python evaluate.py landmarks
