@@ -10,6 +10,7 @@ Usage: python fetch.py <outDir>
 import json
 import pathlib
 import re
+import shutil
 import sys
 import urllib.request
 import zipfile
@@ -20,18 +21,21 @@ ARCHIVE = "Dataset Subject-wise.zip"
 WANTED = re.compile(r"squat|push[\s_-]*up", re.I)
 
 
+def open_url(url):
+    request = urllib.request.Request(url, headers={"User-Agent": "pose-feasibility/1.0"})
+    return urllib.request.urlopen(request, timeout=120)
+
+
 def main():
     out = pathlib.Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
-    request = urllib.request.Request(
-        API, headers={"User-Agent": "pose-feasibility/1.0", "Accept": "application/json"}
-    )
-    with urllib.request.urlopen(request, timeout=120) as response:
+    with open_url(API) as response:
         files = {f["filename"]: f["content_details"] for f in json.load(response)}
-    with urllib.request.urlopen(files["README.md"]["download_url"], timeout=120) as response:
+    with open_url(files["README.md"]["download_url"]) as response:
         print(response.read().decode(errors="replace"))
     archive = out / "dataset.zip"
-    urllib.request.urlretrieve(files[ARCHIVE]["download_url"], archive)
+    with open_url(files[ARCHIVE]["download_url"]) as response, open(archive, "wb") as f:
+        shutil.copyfileobj(response, f, 1 << 20)
     with zipfile.ZipFile(archive) as z:
         names = [i for i in z.infolist() if not i.is_dir()]
         chosen = [i for i in names if WANTED.search(pathlib.PurePosixPath(i.filename).name)]
