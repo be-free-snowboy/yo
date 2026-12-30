@@ -204,5 +204,9 @@ for (const [name, scenario] of Object.entries(SCENARIOS)) {
         join(outDir, `${name}.truth.json`),
         JSON.stringify({ name, ms: script.ms, fps: FPS, reps: script.reps })
     )
-    process.stdout.write(name, `${script.ms / 1000}s`, `${script.reps.length} reps`)
+    process.stdout.write(
+        name,
+        `${script.ms / 1000}s`,
+        `${script.reps.length} reps`
+    )
 }
