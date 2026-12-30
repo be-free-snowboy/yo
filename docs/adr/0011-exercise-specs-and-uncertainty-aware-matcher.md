@@ -31,3 +31,12 @@
 - Consequences: three new packages (`rig`, `motion-db`, `motion-lab`) and new rules in
   `scripts/check-architecture.mjs`. Many exercises will first ship with counting only. If
   the first experiment fails in both modes, the form part of the database is not built.
+- Update after experiment 2 (2026-12-30, `experiments/camera-replacement`): a remark about
+  form compares the trunk or the body line with **the first four repetitions of the same
+  set**, with one rule for every exercise in which the trunk must hold still. Angles stored
+  from another day are not compared: they break once the phone stands 10° elsewhere. Knees
+  and elbows are not judged. An outside project suggested by the owner,
+  GenoView-InverseKinematics, was reviewed: its code (MIT) edits finished animation and its
+  character and clips are non-commercial, so nothing was taken but the idea of pinning
+  feet. Our own fit built on that idea halved the knee error on rendered people and made it
+  worse on real clips, so it stays out.

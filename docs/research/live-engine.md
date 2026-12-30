@@ -79,6 +79,23 @@ HSMM, GP, contrastive embeddings: no exercise evidence read (c).
 - MFDS revised its wellness criteria on 2026-02-12 (a) https://www.mfds.go.kr/brd/m_1059/view.do?seq=15229. **The PDF with examples was unreadable here; a person must read it before launch.**
 - Line (b): "exercise form coaching" stays on the wellness side. "Treats knee pain", "post-surgery rehab", diagnosis or prescribing crosses it. Yo's rehab use is the risk.
 
+## G. GenoView-InverseKinematics (reviewed 2026-12-30)
+
+Source: <https://github.com/orangeduck/GenoView-InverseKinematics>. The licence file, `genoview.c`
+and the README were read in the repository; the author's article and sibling READMEs through a
+summarising tool. The listing of its `resources` folder could not be opened.
+
+- **What it is.** A C/raylib desktop viewer that cleans up finished animation: closed-form two-bone
+  leg IK with a soft clamp near full extension, a foot lock with blending, and an offline relaxation
+  over the clip. No camera input, noise handling, arms or joint limits.
+- **Licence.** Code: MIT, © 2024 Daniel Holden. The Geno character is "free for non-commercial research
+  use" according to the author's other READMEs, and the demo clips carry LAFAN1 names (CC BY-NC-ND).
+  Neither can be used here.
+- **Adopted.** The soft extension clamp, as an idea for the offline generator.
+- **Tried and rejected.** Pinned feet with fixed bones for the live squat knee (`legfit.py`): passed on
+  rendered people, failed on real clips.
+- **Left out.** The character on screen and as a rendered test person.
+
 ## Open tests
 
 A16: 60 fps pose for 20 min (heat, p99); front 120 fps delivery; false-cue rate on correct reps by real people (target <1 per set).

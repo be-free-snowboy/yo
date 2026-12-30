@@ -1,0 +1,69 @@
+name: Camera replacement
+
+# experiments/camera-replacement on standard runners: no secrets, videos are deleted with
+# the runner, only landmarks are cached.
+on:
+    push:
+        branches: [exp/camera-replacement]
+        paths:
+            [
+                experiments/camera-replacement/extract.py,
+                experiments/camera-replacement/fetch.py,
+                .github/workflows/camera-replacement.yml,
+            ]
+
+concurrency:
+    group: camera-replacement
+    cancel-in-progress: true
+
+permissions:
+    contents: read
+
+jobs:
+    read:
+        runs-on: ubuntu-latest
+        timeout-minutes: 50
+        strategy:
+            fail-fast: false
+            matrix:
+                part:
+                    [
+                        0,
+                        1,
+                        2,
+                        3,
+                        4,
+                        5,
+                        6,
+                        7,
+                        8,
+                        9,
+                        10,
+                        11,
+                        12,
+                        13,
+                        14,
+                        15,
+                        16,
+                        17,
+                    ]
+        defaults:
+            run:
+                working-directory: experiments/camera-replacement
+        steps:
+            - uses: actions/checkout@v7
+            - id: landmarks
+              uses: actions/cache@v4
+              with:
+                  path: experiments/camera-replacement/landmarks/${{ matrix.part }}
+                  key: replacement-${{ matrix.part }}-${{ hashFiles('experiments/camera-replacement/extract.py', 'experiments/camera-replacement/fetch.py') }}
+            - if: steps.landmarks.outputs.cache-hit != 'true'
+              uses: actions/setup-python@v6
+              with:
+                  python-version: '3.12'
+            - if: steps.landmarks.outputs.cache-hit != 'true'
+              run: |
+                  pip install -q -r requirements.txt
+                  sudo apt-get install -y -qq libegl1 libgles2 > /dev/null
+                  curl -sSfo model.task https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task
+                  python extract.py model.task landmarks/${{ matrix.part }} ${{ matrix.part }} 18 2>err.txt || (tail -20 err.txt; exit 1)

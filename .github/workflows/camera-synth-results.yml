@@ -1,0 +1,44 @@
+name: Camera synth results
+
+# Judges the sets that one run of "Camera synth" kept; its number is in synth-run.txt
+# (a second line names a run that filmed what the first one had no time for).
+on:
+    push:
+        branches: [exp/camera-synth-results]
+
+concurrency:
+    group: camera-synth-results
+    cancel-in-progress: true
+
+permissions:
+    contents: read
+    actions: read
+
+jobs:
+    judge:
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        defaults:
+            run:
+                working-directory: experiments/camera-replacement
+        steps:
+            - uses: actions/checkout@v7
+            - id: run
+              run: |
+                  echo "first=$(sed -n 1p synth-run.txt)" >> "$GITHUB_OUTPUT"
+                  echo "second=$(sed -n 2p synth-run.txt)" >> "$GITHUB_OUTPUT"
+            - uses: actions/download-artifact@v6
+              with:
+                  run-id: ${{ steps.run.outputs.first }}
+                  github-token: ${{ github.token }}
+                  path: experiments/camera-replacement/sets
+            - if: steps.run.outputs.second != ''
+              uses: actions/download-artifact@v6
+              with:
+                  run-id: ${{ steps.run.outputs.second }}
+                  github-token: ${{ github.token }}
+                  path: experiments/camera-replacement/sets
+            - run: |
+                  pip install -q numpy==2.6.0
+                  python judge.py sets
+            - run: python legs.py sets
