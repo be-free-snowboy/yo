@@ -22,5 +22,5 @@ jobs:
         timeout-minutes: 60
         steps:
             - uses: actions/checkout@v7
-            - name: List the dataset
-              run: python3 experiments/pose-feasibility/fetch.py videos --list
+            - name: Fetch the videos
+              run: python3 experiments/pose-feasibility/fetch.py videos
