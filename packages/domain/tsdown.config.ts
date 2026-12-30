@@ -8,8 +8,8 @@ export default defineConfig({
         tsconfig: './tsconfig.build.json',
     },
     fixedExtension: false,
-    sourcemap: false,
-    target: 'esnext',
-    clean: false,
+    sourcemap: true,
+    target: 'es2022',
+    clean: true,
     outDir: 'dist',
 })

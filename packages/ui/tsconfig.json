@@ -1,0 +1,22 @@
+{
+    "extends": "@freestylejs/config/tsconfig-ts7",
+    "include": ["src/**/*", "jest.setup.ts"],
+    "exclude": ["node_modules"],
+    "compilerOptions": {
+        "target": "es2022",
+        "lib": ["es2023"],
+        "jsx": "react-jsx",
+        "module": "esnext",
+        "moduleResolution": "bundler",
+        "types": ["jest", "react"],
+        "customConditions": ["react-native"],
+        "verbatimModuleSyntax": true,
+        "noFallthroughCasesInSwitch": true,
+        "noImplicitReturns": true,
+        "noUnusedLocals": true,
+        "noUnusedParameters": true,
+        "strict": true,
+        "noUncheckedIndexedAccess": true,
+        "exactOptionalPropertyTypes": true
+    }
+}

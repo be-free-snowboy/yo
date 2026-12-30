@@ -1,0 +1,5 @@
+# Native build outputs (created when an app builds this module)
+android/build/
+android/.cxx/
+android/.gradle/
+ios/build/

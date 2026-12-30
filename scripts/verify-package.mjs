@@ -63,21 +63,23 @@ try {
     )
     write(
         join(temp, 'esm.mjs'),
-        `import { value } from '${packageName}'\n` +
-            `if (value !== 2) throw new Error('ESM contract failed')\n` +
+        `import { ExerciseLibrary, LocalDate } from '${packageName}'\n` +
+            `if (LocalDate.of('2026-12-31').addDays(1).toString() !== '2027-01-01') throw new Error('ESM contract failed')\n` +
+            `if (new ExerciseLibrary().all().length === 0) throw new Error('ESM library empty')\n` +
             `console.log('ESM contract ok')\n`
     )
     write(
         join(temp, 'cjs.cjs'),
-        `const { value } = require('${packageName}')\n` +
-            `if (value !== 2) throw new Error('CJS contract failed')\n` +
+        `const { ExerciseLibrary, LocalDate } = require('${packageName}')\n` +
+            `if (LocalDate.of('2026-12-31').addDays(1).toString() !== '2027-01-01') throw new Error('CJS contract failed')\n` +
+            `if (new ExerciseLibrary().all().length === 0) throw new Error('CJS library empty')\n` +
             `console.log('CJS contract ok')\n`
     )
     write(
         join(temp, 'index.ts'),
-        `import { value } from '${packageName}'\n` +
-            `const n: number = value\n` +
-            `void n\n`
+        `import { LocalDate, type Weekday } from '${packageName}'\n` +
+            `const day: Weekday = LocalDate.of('2026-12-21').weekday()\n` +
+            `void day\n`
     )
     write(
         join(temp, 'tsconfig.json'),

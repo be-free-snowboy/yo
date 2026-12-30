@@ -1,11 +1,10 @@
 {
     "name": "@yo/domain",
     "version": "0.0.0",
-    "description": "Yo — a home-training coach that keeps you moving without a gym",
+    "description": "Yo shared kernel, entities, value objects and the exercise library.",
     "license": "MIT",
     "author": "be-free-snowboy",
     "type": "module",
-    "keywords": [],
     "sideEffects": false,
     "private": true,
     "repository": {
@@ -13,24 +12,21 @@
         "url": "git+https://github.com/be-free-snowboy/yo.git",
         "directory": "packages/domain"
     },
-    "bugs": {
-        "url": "https://github.com/be-free-snowboy/yo/issues"
-    },
-    "homepage": "https://github.com/be-free-snowboy/yo/tree/main/packages/domain#readme",
     "engines": {
         "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
     },
-    "publishConfig": {
-        "access": "restricted"
-    },
     "files": [
-        "dist"
+        "dist",
+        "src",
+        "!src/**/__tests__",
+        "!src/**/__integration__"
     ],
     "main": "./dist/index.js",
     "module": "./dist/index.js",
     "types": "./dist/index.d.ts",
     "exports": {
         ".": {
+            "@yo/source": "./src/index.ts",
             "import": {
                 "types": "./dist/index.d.ts",
                 "default": "./dist/index.js"
@@ -45,6 +41,7 @@
         "build": "tsdown",
         "build:fast": "tsdown --no-dts",
         "dev": "tsdown --watch --sourcemap",
-        "ts:typecheck": "tsc --noEmit --skipLibCheck"
-    }
+        "ts:typecheck": "tsc --noEmit -p tsconfig.json"
+    },
+    "dependencies": {}
 }

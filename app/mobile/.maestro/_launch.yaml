@@ -1,0 +1,33 @@
+appId: com.befreesnowboy.yo
+tags:
+    - subflow
+---
+- launchApp:
+      clearState: true
+      permissions:
+          camera: deny
+          notifications: allow
+- runFlow:
+      when:
+          visible: '.*Yo.*(알림을 보내고자 합니다|Would Like to Send You Notifications).*'
+      commands:
+          - tapOn: '^(허용|Allow)$'
+- runFlow:
+      when:
+          visible: 'Yo, http://.*'
+      commands:
+          - tapOn: 'Yo, http://.*'
+- runFlow:
+      when:
+          visible: Continue
+      commands:
+          - tapOn: Continue
+- runFlow:
+      when:
+          visible: Close
+      commands:
+          - tapOn: Close
+- extendedWaitUntil:
+      visible:
+          id: onboarding.welcome
+      timeout: 45000

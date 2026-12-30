@@ -1,0 +1,18 @@
+# Trial #4 H1: the available days can change after onboarding.
+appId: com.befreesnowboy.yo
+tags:
+    - settings
+---
+- runFlow: _onboard.yaml
+- tapOn: 설정
+- assertVisible:
+      id: settings.screen
+- scrollUntilVisible:
+      element:
+          id: settings.days
+# Onboarded with every day: taking Saturday out must stick.
+- tapOn:
+      text: 토, 토요일
+- assertVisible:
+      text: 토, 토요일
+      checked: false

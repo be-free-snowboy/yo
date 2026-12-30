@@ -1,0 +1,366 @@
+{
+    "format": "yo-backup",
+    "version": 1,
+    "exportedAt": 1766000000000,
+    "schemaVersion": 1,
+    "data": {
+        "profile": {
+            "goal": "rehab",
+            "availableDays": ["mon", "wed", "fri"],
+            "equipment": ["stepBox", "mat"],
+            "soreAreas": ["knee"],
+            "weekStartsOn": "sun",
+            "locale": "ko-KR",
+            "timeZone": "Asia/Seoul",
+            "voiceEnabled": false,
+            "medicalNoticeAcceptedAt": 1765000000123
+        },
+        "exercises": [
+            {
+                "id": "ex.plank",
+                "name": "플랭크",
+                "icon": "figure.core.training",
+                "kind": "timer",
+                "modality": "isometric",
+                "muscles": [
+                    {
+                        "group": "core",
+                        "weight": 1
+                    },
+                    {
+                        "group": "shoulders",
+                        "weight": 0.5
+                    }
+                ],
+                "equipment": ["mat"],
+                "loads": ["lowerBack"],
+                "progression": {
+                    "repFloor": 8,
+                    "repCap": 15,
+                    "timeCapSec": 90,
+                    "maxSets": 5
+                },
+                "archived": false
+            },
+            {
+                "id": "ex.squat",
+                "name": "스쿼트",
+                "icon": "figure.core.training",
+                "kind": "timer",
+                "modality": "strength",
+                "muscles": [
+                    {
+                        "group": "quads",
+                        "weight": 1
+                    }
+                ],
+                "equipment": ["mat"],
+                "loads": ["knee"],
+                "progression": {
+                    "repFloor": 8,
+                    "repCap": 15,
+                    "timeCapSec": 90,
+                    "maxSets": 5
+                },
+                "archived": true
+            },
+            {
+                "id": "ex.step-up",
+                "name": "스텝업",
+                "icon": "figure.step.training",
+                "kind": "motion",
+                "modality": "strength",
+                "muscles": [
+                    {
+                        "group": "quads",
+                        "weight": 1
+                    },
+                    {
+                        "group": "glutes",
+                        "weight": 1
+                    },
+                    {
+                        "group": "calves",
+                        "weight": 0.5
+                    }
+                ],
+                "equipment": ["stepBox"],
+                "loads": ["knee", "ankle"],
+                "progression": {
+                    "repFloor": 6,
+                    "repCap": 20,
+                    "timeCapSec": 120,
+                    "maxSets": 4,
+                    "easierVariantId": "ex.marching",
+                    "harderVariantId": "ex.lunge"
+                },
+                "motionTemplateId": "tpl.step-up.1",
+                "libraryKey": "step-up",
+                "archived": false
+            }
+        ],
+        "motionTemplates": [
+            {
+                "id": "tpl.step-up.1",
+                "exerciseId": "ex.step-up",
+                "version": 1,
+                "view": "side",
+                "fps": 29.97,
+                "signal": {
+                    "kind": "height",
+                    "joints": [23, 24],
+                    "side": "avg"
+                },
+                "thresholds": {
+                    "low": 0.1234567,
+                    "high": 0.4
+                },
+                "restSide": "low",
+                "repMs": {
+                    "min": 400,
+                    "max": 4000
+                },
+                "refRange": 0.33,
+                "frames": "AAAAgAEAAAD//39/gkxlP0hXH0FKQcBCMSRHRAVgCToNtuw6im6ZvFejB79QGwDBTqDAwlnPeMSSAGq66UvbuwmDEb1YTd87pn5rQGbch0JRrWBELJyCOhkvHTwBSqI9m6oEPxuU3j//L5vBneYFxJT0UrqZGB68M6/LveS5Y78MiNTA0owLwjwQWkEnPMQ5ZTrgO8epuD35PH8/VDAZQYGmnULVGABEmUsvOQKCA7s1vF29vgpPv12sGsGLw8bC+ZpdxCbELLq3cmC7FfkFO+Pdwj7PjtxAmuu0Qq9heUSHdno6CXUAPOR4Tz2ITSQ+ALIEwDzTWsLNL0vEM959uhmzIryO47S9qGYnv7sVV8A+by5ALnLBQ5r4NTqyrhQ8AmPMPXcSdD+ViPlALUFIQtG4GUOyZGC5ayC1u4NCp73ZWHi/FcEewZEBsMJPLyLEFNSsucibsjmNCiE9MfUyP/+mEUGorcdCCtVtRHRLSzqaHKI73NFwPBHyYb7TsbLAVB+kwivvcsTs74G6jqYPvO/Lg73SeqW+/knRPv3EH0JG+i9E4F5vOtCiIzzCZcI9jGxFP9dpnECWYmBBoUpjw3zdE7qBFQe8KlbHvXOMfb+WwQvBp1J/woZfnsMfAUg4Yu2EOxomkT1Vd2o/+dkfQXZovUI2tT9EFiX9Odv3rjocob+8NtYRvyuIBMEL+cLCeV13xPsZZLrLb8+7ai3+vHkxXz1PzYNAhLSOQkKmZURa/II6Cs0aPMslnD2OJvQ+/zeiPyNvwMHL0A/E1SJaun/3H7xJb8q99eNdv9HhyMAeCPPB2Cx1Qu8x2zkAXus7D628PY7jfz/ozxZBPZqXQoZt60POmPs4Kvkhu7rnbb1v/FW/GnMcwaF6xcLQ1VfEESsjuv3UQruNId875DjZPtZc50Cbx7hClu95RPt8djpc7PY7QGU+PbzW5z1BZiLA9opqwqzmUcQBWYC6J5ghvJQasL2R+R2/1Rg6wBGn70AtNtdDEsM+OpXLFzw6xsw9mBxwP2Wy70DsgzdCsNvUQox9iLkf8cG7f7Ssve0Ge7+Xnx3B0UarwpvtGMRXB5W5AiJWOhbRMj23ezs/+aQUQev9x0JG42lE7StDOh5ZlDuFRCM8OaiIvlEmv8DKYqnC23h1xP73gLrlugu881d4vfAvjr4Wf2I/9RIxQrQ+OETCMXQ68NYjPH8avz2cbT0/ZuyOQJaWFEEevIjD1AQeuvNZC7y5Wcm9LJN7v/ThB8GEWXDCB5SHw+DGxzjZDpM7j9+XPZgZbz+R/x9BUCG6QpLWN0Sy9uY5gadhOhJk5bwktBu/1acIwTjgxMKGW3XEiK5dut0aw7u4wNi8pPvQPYaOkUCDOZVCcRlqRD4QgzrTEBg8o6aVPbRp3j7O+ko/Mj7lwTVnGcQK0mC6OXkhvHi5yL3JjFe/lsa8wAxpzsFqo9lCDajxOYX49TtyQsA9GvV/P6UXFEGsNZFCQyDWQ+EHmDj6EUC7r4h9vX1xXL+33h3Bs77DwvGSUcT0Mhm6yMUku01iPTxhFe8+HKTxQP03vELq63lE3/NxOtVe7Du24iw9"
+            },
+            {
+                "id": "tpl.step-up.2",
+                "exerciseId": "ex.step-up",
+                "version": 2,
+                "view": "side",
+                "fps": 29.97,
+                "signal": {
+                    "kind": "height",
+                    "joints": [23, 24],
+                    "side": "avg"
+                },
+                "thresholds": {
+                    "low": 0.1234567,
+                    "high": 0.4
+                },
+                "restSide": "low",
+                "repMs": {
+                    "min": 400,
+                    "max": 4000
+                },
+                "refRange": 0.33,
+                "frames": ""
+            }
+        ],
+        "setPieces": [
+            {
+                "id": "sp.plank.1",
+                "exerciseId": "ex.plank",
+                "sets": 3,
+                "target": {
+                    "type": "time",
+                    "seconds": 30
+                },
+                "restSec": 45,
+                "validFrom": "2026-03-01",
+                "source": "user",
+                "revision": 1
+            },
+            {
+                "id": "sp.plank.2",
+                "exerciseId": "ex.plank",
+                "sets": 3,
+                "target": {
+                    "type": "time",
+                    "seconds": 35
+                },
+                "restSec": 45,
+                "validFrom": "2026-03-08",
+                "source": "rule",
+                "reason": "+5초",
+                "revision": 2,
+                "supersedes": "sp.plank.1"
+            },
+            {
+                "id": "sp.plank.3",
+                "exerciseId": "ex.plank",
+                "sets": 4,
+                "target": {
+                    "type": "time",
+                    "seconds": 35
+                },
+                "restSec": 45,
+                "validFrom": "2026-03-08",
+                "source": "ai",
+                "revision": 3,
+                "supersedes": "sp.plank.2"
+            },
+            {
+                "id": "sp.squat.1",
+                "exerciseId": "ex.squat",
+                "sets": 3,
+                "target": {
+                    "type": "time",
+                    "seconds": 30
+                },
+                "restSec": 45,
+                "validFrom": "2026-02-01",
+                "source": "user",
+                "revision": 1
+            },
+            {
+                "id": "sp.step.1",
+                "exerciseId": "ex.step-up",
+                "sets": 2,
+                "target": {
+                    "type": "reps",
+                    "reps": 10
+                },
+                "restSec": 60,
+                "validFrom": "2026-03-01",
+                "source": "rule",
+                "reason": "3세트 모두 여유 있게 달성",
+                "revision": 1
+            }
+        ],
+        "weekPlans": [
+            {
+                "id": "plan.w0",
+                "weekStart": "2026-02-23",
+                "days": {
+                    "mon": [],
+                    "tue": [],
+                    "wed": [],
+                    "thu": [],
+                    "fri": [],
+                    "sat": [],
+                    "sun": []
+                },
+                "status": "archived"
+            },
+            {
+                "id": "plan.w1",
+                "weekStart": "2026-03-02",
+                "days": {
+                    "mon": ["sp.step.1", "sp.plank.1"],
+                    "tue": [],
+                    "wed": [],
+                    "thu": [],
+                    "fri": [],
+                    "sat": [],
+                    "sun": []
+                },
+                "status": "active",
+                "rationale": "첫 주: 2일"
+            },
+            {
+                "id": "plan.w2",
+                "weekStart": "2026-03-09",
+                "days": {
+                    "mon": [],
+                    "tue": ["sp.plank.3"],
+                    "wed": [],
+                    "thu": [],
+                    "fri": [],
+                    "sat": [],
+                    "sun": []
+                },
+                "status": "proposed"
+            }
+        ],
+        "sessions": [
+            {
+                "id": "ses.1",
+                "date": "2026-03-02",
+                "planId": "plan.w1",
+                "startedAt": 1000,
+                "endedAt": 9000,
+                "rpe": 7,
+                "readiness": {
+                    "sleep": 2,
+                    "fatigue": 1,
+                    "pain": 3
+                },
+                "painAfter": 2,
+                "painNextMorning": 1,
+                "light": "green",
+                "minimal": false,
+                "setLogs": [
+                    {
+                        "sessionId": "ses.1",
+                        "exerciseId": "ex.step-up",
+                        "setPieceId": "sp.step.1",
+                        "setIndex": 0,
+                        "achieved": 10,
+                        "target": 10,
+                        "targetType": "reps",
+                        "countedBy": "camera",
+                        "corrections": 1,
+                        "range": 0.31,
+                        "avgHz": 14.5,
+                        "startedAt": 1000,
+                        "endedAt": 1050
+                    },
+                    {
+                        "sessionId": "ses.1",
+                        "exerciseId": "ex.step-up",
+                        "setPieceId": "sp.step.1",
+                        "setIndex": 1,
+                        "achieved": 8,
+                        "target": 10,
+                        "targetType": "reps",
+                        "countedBy": "manual",
+                        "corrections": 1,
+                        "range": 0.31,
+                        "avgHz": 14.5,
+                        "startedAt": 1100,
+                        "endedAt": 1150
+                    },
+                    {
+                        "sessionId": "ses.1",
+                        "exerciseId": "ex.plank",
+                        "setPieceId": "sp.plank.1",
+                        "setIndex": 0,
+                        "achieved": 30,
+                        "target": 30,
+                        "targetType": "time",
+                        "countedBy": "timer",
+                        "corrections": 0,
+                        "range": 0.31,
+                        "avgHz": 14.5,
+                        "startedAt": 1000,
+                        "endedAt": 1050
+                    }
+                ]
+            },
+            {
+                "id": "ses.2",
+                "date": "2026-03-04",
+                "startedAt": 5000,
+                "minimal": false,
+                "setLogs": []
+            }
+        ],
+        "actionPlans": [
+            {
+                "id": "ap.1",
+                "weekday": "mon",
+                "time": "07:00",
+                "place": "거실",
+                "enabled": true
+            },
+            {
+                "id": "ap.2",
+                "weekday": "thu",
+                "time": "19:30",
+                "place": "회사 휴게실",
+                "enabled": true
+            }
+        ],
+        "settings": [
+            {
+                "key": "ai.provider",
+                "value": "openrouter"
+            },
+            {
+                "key": "policy.overrides",
+                "value": "{\"deloadAfter\":3}"
+            }
+        ]
+    }
+}

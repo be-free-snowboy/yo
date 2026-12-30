@@ -1,0 +1,24 @@
+{
+    "$schema": "https://nitro.margelo.com/nitro.schema.json",
+    "cxxNamespace": ["yopose"],
+    "ios": {
+        "iosModuleName": "YoPoseNative"
+    },
+    "android": {
+        "androidNamespace": ["yopose"],
+        "androidCxxLibName": "YoPoseNative"
+    },
+    "autolinking": {
+        "PoseLandmarkerPlugin": {
+            "ios": {
+                "language": "swift",
+                "implementationClassName": "HybridPoseLandmarkerPlugin"
+            },
+            "android": {
+                "language": "kotlin",
+                "implementationClassName": "HybridPoseLandmarkerPlugin"
+            }
+        }
+    },
+    "ignorePaths": ["**/node_modules"]
+}

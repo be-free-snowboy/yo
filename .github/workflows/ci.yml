@@ -15,7 +15,7 @@ permissions:
 jobs:
     verify:
         runs-on: ubuntu-latest
-        timeout-minutes: 15
+        timeout-minutes: 25
         strategy:
             fail-fast: false
             matrix:
@@ -35,6 +35,10 @@ jobs:
             - run: pnpm build
             - run: pnpm ts:typecheck
             - run: pnpm check
+            - run: pnpm check:architecture
+            - run: pnpm check:voice
             - run: pnpm test:coverage
+            - run: pnpm test:ui
+            - run: pnpm test:mobile
             - run: pnpm verify:package
             - run: pnpm audit --prod --audit-level=high

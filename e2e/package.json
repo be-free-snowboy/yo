@@ -1,0 +1,28 @@
+{
+    "name": "@yo/e2e",
+    "version": "0.0.0",
+    "description": "Headless end-to-end journeys: the composed application over a real SQLite database, week after week.",
+    "license": "MIT",
+    "author": "be-free-snowboy",
+    "type": "module",
+    "private": true,
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/be-free-snowboy/yo.git",
+        "directory": "e2e"
+    },
+    "engines": {
+        "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
+    },
+    "scripts": {
+        "ts:typecheck": "tsc --noEmit -p tsconfig.json"
+    },
+    "dependencies": {
+        "@yo/ai": "workspace:*",
+        "@yo/application": "workspace:*",
+        "@yo/coach": "workspace:*",
+        "@yo/domain": "workspace:*",
+        "@yo/motion": "workspace:*",
+        "@yo/persistence": "workspace:*"
+    }
+}
