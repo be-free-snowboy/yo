@@ -90,7 +90,7 @@ function clearerSide(
 }
 
 /**
- * Limits are deliberately loose. Phone pose models are off by about 9–11° at the hip and
+ * Limits are deliberately loose; `SelfReference` finds the smaller changes within a set. Phone pose models are off by about 9–11° at the hip and
  * knee against motion capture, so a fault is only called when it is some 10–15° beyond
  * what a good repetition shows. Knee valgus and exact depth angles are left out: one
  * camera cannot judge them reliably (docs/adr/0011).

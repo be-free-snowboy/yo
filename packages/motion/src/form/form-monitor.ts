@@ -1,6 +1,7 @@
 import { BodyNormalizer } from '../pose/body-normalizer'
 import type { PoseFrame } from '../pose/pose-frame'
 import type { FormIssue, FormProfile, FormRule } from './form-profile'
+import { SelfReference, median } from './self-reference'
 
 /** Where the movement is between rest (0) and the user's own full range (1). */
 export interface MovementLevel {
@@ -46,6 +47,8 @@ export interface FormMonitorOptions {
     readonly faultMs: number
     /** Without a usable frame for this long, what was seen before is forgotten. */
     readonly gapMs: number
+    /** The angle of a repetition is what was seen this close to its furthest point. */
+    readonly farEndMs: number
 }
 
 const DEFAULTS: FormMonitorOptions = {
@@ -56,6 +59,7 @@ const DEFAULTS: FormMonitorOptions = {
     shortRange: 0.8,
     faultMs: 300,
     gapMs: 500,
+    farEndMs: 200,
 }
 
 interface Tally {
@@ -65,6 +69,10 @@ interface Tally {
     /** Frames of the deeper part in which the rule could and could not be measured. */
     measured: number
     missed: number
+    /** What was measured in this excursion. */
+    readonly values: { readonly at: number; readonly value: number }[]
+    /** The user's own first repetitions of this set. */
+    readonly own: SelfReference
 }
 
 /**
@@ -81,6 +89,7 @@ export class FormMonitor {
     /** Rest was seen, so the next excursion is seen from its beginning. */
     private rested = false
     private peak = 0
+    private peakAt = 0
     private fault: LiveFault | undefined
 
     constructor(
@@ -94,6 +103,8 @@ export class FormMonitor {
             brokenSince: undefined,
             measured: 0,
             missed: 0,
+            values: [],
+            own: new SelfReference(),
         }))
     }
 
@@ -102,8 +113,17 @@ export class FormMonitor {
         return this.fault
     }
 
-    /** Forgets a half-seen excursion (tracking was lost, or the set starts). */
+    /**
+     * Forgets the set so far (it starts, or the user left the picture). Whoever comes back
+     * may stand somewhere else, so the first repetitions no longer compare.
+     */
     reset(): void {
+        this.restart()
+        for (const t of this.tallies) t.own.forget()
+    }
+
+    /** Forgets a half-seen excursion. */
+    private restart(): void {
         this.rested = false
         this.finish()
     }
@@ -117,6 +137,7 @@ export class FormMonitor {
             t.brokenSince = undefined
             t.measured = 0
             t.missed = 0
+            t.values.length = 0
         }
     }
 
@@ -127,14 +148,18 @@ export class FormMonitor {
         const at = frame.timestampMs
         const { leave, settle, attempt, judgeFrom, faultMs, gapMs } =
             this.options
-        if (this.lastAt !== undefined && at - this.lastAt > gapMs) this.reset()
+        if (this.lastAt !== undefined && at - this.lastAt > gapMs)
+            this.restart()
         this.lastAt = at
         if (this.startedAt === undefined) {
             if (level.progress <= settle) this.rested = true
             if (!this.rested || level.progress < leave) return null
             this.startedAt = at
         }
-        this.peak = Math.max(this.peak, level.progress)
+        if (level.progress > this.peak) {
+            this.peak = level.progress
+            this.peakAt = at
+        }
 
         if (level.progress >= judgeFrom)
             for (const t of this.tallies) {
@@ -144,6 +169,7 @@ export class FormMonitor {
                     continue
                 }
                 t.measured += 1
+                t.values.push({ at, value })
                 if (value <= t.rule.limit) {
                     t.brokenSince = undefined
                     continue
@@ -169,8 +195,14 @@ export class FormMonitor {
 
     private review(at: number, durationMs: number, mark: number): RepReview {
         const full = this.peak >= mark
+        // Only full repetitions teach or are compared: a half one ends at another angle.
+        const own = new Map(
+            full
+                ? this.tallies.map((t) => [t, t.own.judge(this.farEnd(t))])
+                : []
+        )
         const issues: FormIssue[] = this.tallies
-            .filter((t) => t.broken)
+            .filter((t) => t.broken || own.get(t) === 'off')
             .map((t) => t.rule.issue)
         if (this.peak < Math.max(mark, this.options.shortRange))
             issues.push('depth')
@@ -178,8 +210,17 @@ export class FormMonitor {
         if (full && durationMs < this.profile.minTempoMs) issues.push('tempo')
         // A fault that was seen stands; otherwise most of the movement must have been clear.
         const unseen = this.tallies
-            .filter((t) => !t.broken && t.measured <= t.missed)
+            .filter(
+                (t) => !issues.includes(t.rule.issue) && t.measured <= t.missed
+            )
             .map((t) => t.rule.issue)
         return { at, durationMs, peak: this.peak, full, issues, unseen }
+    }
+
+    private farEnd(t: Tally): number | null {
+        const near = t.values.filter(
+            (v) => Math.abs(v.at - this.peakAt) <= this.options.farEndMs
+        )
+        return near.length > 0 ? median(near.map((v) => v.value)) : null
     }
 }
