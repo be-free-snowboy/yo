@@ -79,6 +79,10 @@ def signals(clip, exercise):
             "elbow": angle(j(SH), j(EL), j(WR)) + clear(SH, EL, WR),
             "line": 180 - angle(j(SH), j(HI), j(AN)) + clear(SH, HI, AN),
         }
+    # Read upside down for part of the clip: the model lost the body, whatever the numbers
+    # say. Trunk up in a squat, hands below the shoulders in a push-up.
+    if np.nanmean(mid(SH)[:, 1] > mid(HI)[:, 1] if exercise == "squat" else height < 0) > 0.1:
+        return None
     width = 7
     height = smooth(height, width)
     return t, height, values
@@ -210,8 +214,17 @@ def main():
             )
             for m in MEASURES[exercise]
         }
+        both = [p for p in people if p in usable]
+        # How the "bad" clip differs from the same person's good one: +/- per measure.
+        shifts = {
+            m: [round(middle(p, "bad", m) - middle(p, "good", m), 1) for p in both]
+            for m in MEASURES[exercise]
+        }
         results.append(
             {
+                "unreadable": sum(r is None for r in group.values()),
+                "clips": len(group),
+                "shifts": shifts,
                 "exercise": exercise,
                 "view": view,
                 "people": len(people),
