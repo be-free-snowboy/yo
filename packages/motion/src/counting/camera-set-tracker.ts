@@ -1,5 +1,6 @@
 import type { CountedBy } from '@yo/domain'
 import type { PoseFrame } from '../pose/pose-frame'
+import type { MovementLevel } from '../form/form-monitor'
 import {
     SetActivityDetector,
     type ActivityEvent,
@@ -75,6 +76,13 @@ const DEFAULTS: CameraSetOptions = {
     minFarTailMargin: 1,
 }
 
+/**
+ * Thresholds sit at 30 % and 70 % of the user's range (enrollment and starters alike), so
+ * the range and the rest level follow from the thresholds alone.
+ */
+const NEAR_SHARE = 0.3
+const FAR_SHARE = 0.7
+
 /** Rest noise σ multiples still read as rest by the activity detector. */
 const ACTIVITY_REST_SIGMAS = 2.5
 
@@ -117,6 +125,7 @@ export class CameraSetTracker {
     private restNoise = 0
     private startedAt: number | undefined
     private stoppedAt: number | undefined
+    private lastLevel: MovementLevel | null = null
 
     constructor(
         spec: CountingSpec,
@@ -169,6 +178,39 @@ export class CameraSetTracker {
             : 0
     }
 
+    /** How deep into the movement the user is now; `null` while it cannot be measured. */
+    get level(): MovementLevel | null {
+        return this.lastLevel
+    }
+
+    /** When the hands-free countdown ends, while one runs (the ready pose was seen). */
+    get startsAt(): number | undefined {
+        const state = this.activity.current
+        return state.kind === 'countdown' ? state.startsAt : undefined
+    }
+
+    /** A first repetition was seen and waits for the second one to confirm it. */
+    get hasPendingRep(): boolean {
+        return !this.fallenBack && this.counting.hasPendingRep
+    }
+
+    /** The camera cannot be used any more in this set: taps count from here. */
+    abandon(): void {
+        this.fallenBack = true
+        this.lastLevel = null
+    }
+
+    /**
+     * Takes a frame for the inference rate only: the body is not placed well enough yet
+     * for its movement to mean anything.
+     */
+    observeRate(frame: PoseFrame): TrackerEvent[] {
+        const events: TrackerEvent[] = []
+        this.pushRate(this.rate.record(frame.timestampMs), events)
+        this.lastLevel = null
+        return events
+    }
+
     ingest(frame: PoseFrame): TrackerEvent[] {
         const events: TrackerEvent[] = []
         const t = frame.timestampMs
@@ -176,6 +218,7 @@ export class CameraSetTracker {
         if (this.isStopped || this.fallenBack) return events
 
         const result = this.counting.ingest(frame)
+        this.lastLevel = this.levelOf(result.value)
         for (const e of result.events) {
             if (e.type === 'baseline' && e.reason === 'calibrated') {
                 // No still moment came: the session settled its own rest level from
@@ -419,6 +462,20 @@ export class CameraSetTracker {
             return undefined
         this.fallenBack = true
         return { type: 'unreliable', reason: 'restNoise', at, margin }
+    }
+
+    private levelOf(value: number | null): MovementLevel | null {
+        if (value === null) return null
+        const { low, high } = this.spec.thresholds
+        const range = (high - low) / (FAR_SHARE - NEAR_SHARE)
+        const away =
+            this.spec.restSide === 'low'
+                ? value - (low - NEAR_SHARE * range)
+                : high + NEAR_SHARE * range - value
+        return {
+            progress: Math.min(1.25, Math.max(0, away / range)),
+            mark: FAR_SHARE,
+        }
     }
 
     private pushRate(

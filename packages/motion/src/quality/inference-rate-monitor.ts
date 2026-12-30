@@ -6,8 +6,12 @@
  *   hide the skeleton overlay.
  * * Still below for another `sustainMs` → `fallback`: announce "카메라 카운트가
  *   불안정해요" and switch to tap counting (logs record `countedBy: 'manual'`).
+ * * Starting the camera is not slowness: until the first inference arrives nothing is
+ *   judged, for up to `startupMs`. A camera that is still silent then has failed and goes
+ *   straight to `fallback`. `pause` returns to this state while the camera is known to be
+ *   off (the app is in the background, or the camera is being restarted).
  * * Recovery to `normal` requires `recoveryHz` (above target) for `sustainMs` —
- *   hysteresis so the level does not flap. `fallback` is sticky for the set.
+ *   hysteresis so the level does not flap. `fallback` is sticky until `rearm`.
  */
 export type RateLevel = 'normal' | 'degraded' | 'fallback'
 
@@ -16,6 +20,8 @@ export interface RateMonitorOptions {
     readonly recoveryHz: number
     readonly windowMs: number
     readonly sustainMs: number
+    /** How long a camera may take to deliver its first inference. */
+    readonly startupMs: number
 }
 
 export const RATE_MONITOR_DEFAULTS: RateMonitorOptions = {
@@ -23,6 +29,7 @@ export const RATE_MONITOR_DEFAULTS: RateMonitorOptions = {
     recoveryHz: 12,
     windowMs: 2000,
     sustainMs: 3000,
+    startupMs: 12_000,
 }
 
 export interface RateTransition {
@@ -39,9 +46,12 @@ export class InferenceRateMonitor {
     private belowSince: number | undefined
     private aboveSince: number | undefined
     private firstAt: number | undefined
-    private firstFrameAt: number | undefined
+    /** An inference has arrived since the camera (re)started. */
+    private streaming = false
     private lastAt: number | undefined
-    private total = 0
+    /** Intervals between consecutive inferences, for the average rate. */
+    private intervals = 0
+    private streamedMs = 0
 
     constructor(options: Partial<RateMonitorOptions> = {}) {
         this.options = { ...RATE_MONITOR_DEFAULTS, ...options }
@@ -57,9 +67,14 @@ export class InferenceRateMonitor {
     /** Records one completed inference; returns a transition when the level changes. */
     record(timestampMs: number): RateTransition | null {
         this.stamps.push(timestampMs)
-        this.total += 1
-        this.firstAt ??= timestampMs
-        this.firstFrameAt ??= timestampMs
+        if (this.streaming && this.lastAt !== undefined) {
+            this.intervals += 1
+            this.streamedMs += timestampMs - this.lastAt
+        } else {
+            // The window to judge starts with the first inference, not with the camera.
+            this.streaming = true
+            this.firstAt = timestampMs
+        }
         this.lastAt = timestampMs
         return this.evaluate(timestampMs)
     }
@@ -72,6 +87,14 @@ export class InferenceRateMonitor {
         // The first evaluation arms the monitor, so a camera that never delivers a
         // single frame is still detected (M7).
         this.firstAt ??= now
+        if (!this.streaming) {
+            if (
+                this.level === 'fallback' ||
+                now - this.firstAt < this.options.startupMs
+            )
+                return null
+            return this.transition('fallback', now, 0, false)
+        }
         this.prune(now)
         const hz = this.hz(now)
         // Not enough history yet to judge the rate.
@@ -106,27 +129,37 @@ export class InferenceRateMonitor {
         return (this.stamps.length * 1000) / this.options.windowMs
     }
 
-    /** Mean rate over the whole set (stored as `SetLog.avgHz`). */
+    /** Mean rate over the whole set, camera gaps left out (stored as `SetLog.avgHz`). */
     averageHz(): number | undefined {
-        if (
-            this.firstFrameAt === undefined ||
-            this.lastAt === undefined ||
-            this.lastAt === this.firstFrameAt
-        )
-            return undefined
-        return ((this.total - 1) * 1000) / (this.lastAt - this.firstFrameAt)
+        if (this.intervals === 0 || this.streamedMs <= 0) return undefined
+        return (this.intervals * 1000) / this.streamedMs
     }
 
-    /** Pause during rest phases (inference is stopped to save heat), resume after. */
-    reset(): void {
+    /**
+     * The camera is known to be off for now: judge again from its next first frame.
+     * Keeps the level and the set's average.
+     */
+    pause(): void {
         this.stamps.length = 0
         this.belowSince = undefined
         this.aboveSince = undefined
         this.firstAt = undefined
-        this.firstFrameAt = undefined
+        this.streaming = false
+    }
+
+    /** A new set: measures from scratch. A `fallback` stays until `rearm`. */
+    reset(): void {
+        this.pause()
         this.lastAt = undefined
-        this.total = 0
+        this.intervals = 0
+        this.streamedMs = 0
         if (this.level !== 'fallback') this.level = 'normal'
+    }
+
+    /** Gives the camera another chance after a fallback. */
+    rearm(): void {
+        this.level = 'normal'
+        this.reset()
     }
 
     private transition(

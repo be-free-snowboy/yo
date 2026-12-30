@@ -1,3 +1,4 @@
+import type { PoseSourceStatus } from '@yo/application'
 import type { PoseFrame } from '@yo/motion'
 import { issueFromStatus, type PoseIssue } from './pose-issue'
 import { toPoseFrame, type RejectReason } from './to-pose-frame'
@@ -23,7 +24,13 @@ export interface PoseBusStats {
     readonly stale: number
     readonly outOfOrder: number
     readonly lastRejectReason: RejectReason | null
+    /** Middle and slow-end inference time of the latest frames, ms. */
+    readonly inferenceP50: number | null
+    readonly inferenceP95: number | null
 }
+
+/** Frames whose inference time is kept for `PoseBusStats`. */
+const TIMED_FRAMES = 300
 
 export type PublishOutcome =
     | 'delivered'
@@ -50,6 +57,10 @@ export class PoseFrameBus {
     }
     private owner: object | undefined
     private onFrame: FrameListener | undefined
+    private onStatus: ((status: PoseSourceStatus) => void) | undefined
+    private status: PoseSourceStatus = 'suspended'
+    private readonly watchers = new Set<FrameListener>()
+    private readonly inferenceMs: number[] = []
     private lastTimestampMs = Number.NEGATIVE_INFINITY
     private readonly listeners = new Set<() => void>()
     private counters: PoseBusStats = {
@@ -58,6 +69,8 @@ export class PoseFrameBus {
         stale: 0,
         outOfOrder: 0,
         lastRejectReason: null,
+        inferenceP50: null,
+        inferenceP95: null,
     }
 
     /** Stable, immutable snapshot (suitable for `useSyncExternalStore`). */
@@ -72,7 +85,33 @@ export class PoseFrameBus {
     }
 
     get stats(): PoseBusStats {
-        return this.counters
+        if (this.inferenceMs.length === 0) return this.counters
+        const sorted = this.inferenceMs.toSorted((a, b) => a - b)
+        const at = (q: number) =>
+            sorted[Math.floor(q * (sorted.length - 1))] ?? null
+        return {
+            ...this.counters,
+            inferenceP50: at(0.5),
+            inferenceP95: at(0.95),
+        }
+    }
+
+    /**
+     * Sees every delivered frame without being the consumer: the skeleton drawn over the
+     * preview. Watchers never start the camera and never delay the count.
+     */
+    readonly watchFrames = (listener: FrameListener): (() => void) => {
+        this.watchers.add(listener)
+        return () => {
+            this.watchers.delete(listener)
+        }
+    }
+
+    /** The camera's state, from its supervisor; told to the source's consumer. */
+    reportStatus(status: PoseSourceStatus): void {
+        if (this.status === status) return
+        this.status = status
+        this.onStatus?.(status)
     }
 
     isAttached(owner: object): boolean {
@@ -80,11 +119,17 @@ export class PoseFrameBus {
     }
 
     /** Makes `owner` the only subscriber (replacing any other) and starts a session. */
-    attach(owner: object, onFrame: FrameListener): void {
+    attach(
+        owner: object,
+        onFrame: FrameListener,
+        onStatus?: (status: PoseSourceStatus) => void
+    ): void {
         this.owner = owner
         this.onFrame = onFrame
+        this.onStatus = onStatus
         this.lastTimestampMs = Number.NEGATIVE_INFINITY
         this.update({ running: true, session: this.snapshot.session + 1 })
+        onStatus?.(this.status)
     }
 
     /** Ends the session if `owner` is the subscriber; returns whether it was. */
@@ -92,6 +137,7 @@ export class PoseFrameBus {
         if (this.owner !== owner) return false
         this.owner = undefined
         this.onFrame = undefined
+        this.onStatus = undefined
         this.update({ running: false, session: this.snapshot.session + 1 })
         return true
     }
@@ -132,7 +178,12 @@ export class PoseFrameBus {
         this.count({ delivered: this.counters.delivered + 1 })
         // A frame proves camera, model and inference work.
         if (this.snapshot.issue !== null) this.update({ issue: null })
+        if (frame.inferenceMs !== undefined) {
+            this.inferenceMs.push(frame.inferenceMs)
+            if (this.inferenceMs.length > TIMED_FRAMES) this.inferenceMs.shift()
+        }
         onFrame(frame)
+        for (const watch of this.watchers) watch(frame)
         return 'delivered'
     }
 

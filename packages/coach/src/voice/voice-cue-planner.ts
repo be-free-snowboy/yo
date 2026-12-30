@@ -1,3 +1,4 @@
+import type { CoachMoment, FormCue, SetupCue } from './coaching-lines'
 import type { ClipSpec, CueCatalog, CueSubject, VoiceCue } from './cue-catalog'
 import type { RunnerEvent, RunnerPhase } from '../session/workout-runner'
 import type { WorkoutProgram } from '../session/workout-program'
@@ -130,6 +131,23 @@ export class VoiceCuePlanner {
 
     cameraFallback(): VoiceCue {
         return this.catalog.cameraFallback()
+    }
+
+    setup(cue: SetupCue): VoiceCue {
+        return this.catalog.setup(cue)
+    }
+
+    moment(moment: CoachMoment): VoiceCue {
+        return this.catalog.moment(moment)
+    }
+
+    form(cue: FormCue, exerciseId: string): VoiceCue {
+        return this.catalog.form(cue, exerciseId)
+    }
+
+    /** "3, 2, 1" before a camera set that starts by itself at `endsAt`. */
+    handsFreeCountdown(endsAt: number): ScheduledCue[] {
+        return this.countdown(endsAt)
     }
 
     private forPhase(
