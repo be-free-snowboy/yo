@@ -91,7 +91,7 @@ function script(m, segments) {
     let last = VIEW
     for (const s of plan) {
         s.start = last
-        s.end = { ...last, ...(s.view ?? {}) }
+        s.end = { ...last, ...s.view }
         last = s.end
     }
     return {

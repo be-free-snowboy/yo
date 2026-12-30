@@ -147,9 +147,10 @@ it('shows repeated runtime failures once without moving the camera controls', as
 
     for (let i = 0; i < 16; i++) await runTicks()
     expect(screen.queryByText('app.unexpected')).toBeNull()
-    expect(
-        within(screen.getByTestId('notification')).getByText('인식 중')
-    ).toBeOnTheScreen()
+    // What the coach shows stays in its own place under the count.
+    expect(screen.getByTestId('workout.coach')).toHaveTextContent(
+        '카메라를 켜는 중'
+    )
     expect(screen.getByTestId('workout.complete')).toBeOnTheScreen()
 })
 

@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react'
 import { Alert, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import {
+    PoseCameraView,
     usePoseCameraPermission,
     usePoseCameraState,
 } from '../../adapters/pose'
@@ -15,6 +16,7 @@ import { Routes } from '../../navigation/routes'
 import { isCameraSet, toWorkoutModel } from '../../presentation/workout-model'
 import { CameraPermissionPrompt } from './CameraPermissionPrompt'
 import { CameraRunScreen } from './CameraRunScreen'
+import { SkeletonOverlay } from './SkeletonOverlay'
 import { TimerRunScreen } from './TimerRunScreen'
 
 /**
@@ -78,6 +80,10 @@ export function WorkoutScreen() {
 
     if (!view || !model || model.kind === 'finished') return <LoadingState />
 
+    const cameraLive = model.kind === 'counter' && model.cameraLive
+    const cameraMounted =
+        permission.status === 'granted' && (cameraLive || view.cameraOpen)
+
     const confirmEnd = () =>
         Alert.alert(ko.workout.end, ko.workout.endConfirm, [
             { text: ko.common.cancel, style: 'cancel' },
@@ -100,6 +106,30 @@ export function WorkoutScreen() {
             ]}
             testID="workout.screen"
         >
+            {/* One camera for the whole workout: opened early and kept through the rests, so
+                a set never waits for it. Only a counted set shows it. */}
+            {cameraMounted ? (
+                <View
+                    style={[
+                        StyleSheet.absoluteFill,
+                        { opacity: cameraLive ? 1 : 0 },
+                    ]}
+                    pointerEvents="none"
+                >
+                    <PoseCameraView
+                        style={styles.camera}
+                        warm
+                        testID={
+                            cameraLive
+                                ? 'workout.cameraView'
+                                : 'workout.cameraWarm'
+                        }
+                    />
+                    {cameraLive ? (
+                        <SkeletonOverlay live={workout.live} />
+                    ) : null}
+                </View>
+            ) : null}
             <View
                 style={[styles.header, { paddingHorizontal: theme.spacing.lg }]}
             >
@@ -162,5 +192,6 @@ export function WorkoutScreen() {
 const styles = StyleSheet.create({
     fill: { flex: 1 },
     flex: { flex: 1 },
+    camera: { ...StyleSheet.absoluteFill, opacity: 0.55 },
     header: { flexDirection: 'row', alignItems: 'center', gap: 12 },
 })

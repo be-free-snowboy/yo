@@ -5,6 +5,7 @@
  */
 export {
     createPoseSource,
+    defaultPoseBus as poseFrames,
     PoseCameraView,
     usePoseCameraPermission,
     usePoseCameraState,

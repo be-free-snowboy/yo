@@ -44,6 +44,8 @@ class HybridPoseLandmarkerPlugin : HybridPoseLandmarkerPluginSpec() {
   private var landmarker: PoseLandmarker? = null
   /** Why the landmarker could not be created (kept so a missing model is not searched for on every frame). */
   private var loadFailure: RawStatus? = null
+  /** When a failed load may be tried again (elapsed realtime). */
+  private var retryLoadAtMs = 0L
   /** A frame is being processed; frames arriving meanwhile are dropped. */
   private var inFlight = false
   /** `close()` came while a frame was in flight; close once it finishes. */
@@ -140,7 +142,11 @@ class HybridPoseLandmarkerPlugin : HybridPoseLandmarkerPluginSpec() {
   /** Creates the landmarker if needed. Call with `lock` held. Returns null when ready. */
   private fun loadLocked(): RawStatus? {
     if (landmarker != null) return null
-    loadFailure?.let { return it }
+    // A failure is remembered for a moment only: loading can fail once under memory pressure,
+    // and must not switch pose counting off until the app is restarted.
+    val now = SystemClock.elapsedRealtime()
+    loadFailure?.let { if (now < retryLoadAtMs) return it }
+    retryLoadAtMs = now + LOAD_RETRY_MS
     // Not cached: the React context may simply not be ready yet.
     val context: Context = NitroModules.applicationContext ?: return RawStatus.LANDMARKER_UNAVAILABLE
     val model =
@@ -168,6 +174,7 @@ class HybridPoseLandmarkerPlugin : HybridPoseLandmarkerPluginSpec() {
           .setOutputSegmentationMasks(false)
           .build()
       landmarker = PoseLandmarker.createFromOptions(context, options)
+      loadFailure = null
       lastMediaPipeTimestampMs = -1L
       null
     } catch (e: Throwable) {
@@ -193,6 +200,8 @@ class HybridPoseLandmarkerPlugin : HybridPoseLandmarkerPluginSpec() {
     }
 
   companion object {
+    private const val LOAD_RETRY_MS = 2_000L
+
     /** Written into the app's assets by the config plugin (app.plugin.js). */
     private const val MODEL_ASSET = "pose_landmarker_lite.task"
 

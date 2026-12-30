@@ -10,6 +10,7 @@ const view = (over: Partial<WorkoutView>): WorkoutView => ({
     minimal: false,
     trialRequired: [],
     voice: true,
+    cameraOpen: false,
     exerciseId: asId('ex.step-up'),
     exerciseName: '스텝업',
     setNumber: 1,
