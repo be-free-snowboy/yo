@@ -139,6 +139,14 @@ export class FramingAssessor {
         box: BodyBox | null
     ): FramingIssue | null {
         if (!box) return 'noPerson'
+        // Shoulders below the hips while getting ready: the model reads the body upside
+        // down, which it does with real people now and then (experiments/pose-feasibility).
+        if (
+            shoulder.visibility >= MIN_VISIBILITY &&
+            hip.visibility >= MIN_VISIBILITY &&
+            shoulder.y > hip.y
+        )
+            return 'unclear'
         // For cut-off feet the model reports a guess it barely believes, sometimes even
         // inside the picture. The trunk then tells whether legs could fit below it.
         const torso = Math.abs(hip.y - shoulder.y)
