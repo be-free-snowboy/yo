@@ -15,6 +15,8 @@ import numpy as np
 DEV_PEOPLE = 8
 VIEWS = {"front": r"front", "side": r"side", "diagonal": r"diag"}
 SH, EL, WR, HI, KN, AN = (11, 12), (13, 14), (15, 16), (23, 24), (25, 26), (27, 28)
+# The app ignores a joint the model is this unsure of (packages/motion, MIN_VISIBILITY).
+MIN_VISIBILITY = 0.5
 # measure -> the direction that counts as a fault for the absolute reference (+1: larger)
 MEASURES = {
     "squat": {"knee": +1, "lean": +1},
@@ -56,6 +58,10 @@ def signals(clip, exercise):
     def j(pair):
         return xy[:, pair[side]]
 
+    def clear(*pairs):
+        """The measure where its joints are clear, NaN elsewhere: unseen is not judged."""
+        return np.where((p[:, [q[side] for q in pairs], 3] >= MIN_VISIBILITY).all(1), 0, np.nan)
+
     def mid(pair):
         return (xy[:, pair[0]] + xy[:, pair[1]]) / 2
 
@@ -64,18 +70,17 @@ def signals(clip, exercise):
         height = (mid(AN)[:, 1] - mid(HI)[:, 1]) / torso
         trunk = mid(SH) - mid(HI)
         values = {
-            "knee": angle(j(HI), j(KN), j(AN)),
-            "lean": np.degrees(np.arctan2(np.abs(trunk[:, 0]), -trunk[:, 1])),
+            "knee": angle(j(HI), j(KN), j(AN)) + clear(HI, KN, AN),
+            "lean": np.degrees(np.arctan2(np.abs(trunk[:, 0]), -trunk[:, 1])) + clear(SH, HI),
         }
     else:
         height = (mid(WR)[:, 1] - mid(SH)[:, 1]) / torso
         values = {
-            "elbow": angle(j(SH), j(EL), j(WR)),
-            "line": 180 - angle(j(SH), j(HI), j(AN)),
+            "elbow": angle(j(SH), j(EL), j(WR)) + clear(SH, EL, WR),
+            "line": 180 - angle(j(SH), j(HI), j(AN)) + clear(SH, HI, AN),
         }
     width = 7
     height = smooth(height, width)
-    values = {k: smooth(v, width) for k, v in values.items()}
     return t, height, values
 
 
@@ -109,10 +114,12 @@ def measure(clip, exercise):
     t, height, values = s
     rows = []
     for start, low, end in reps(t, height):
-        window = np.abs(t - t[low]) <= 0.15
+        window = np.abs(t - t[low]) <= 0.2
+        if any(np.isnan(v[window]).mean() > 0.5 for v in values.values()):
+            continue
         rows.append(
             {
-                **{k: float(np.median(v[window])) for k, v in values.items()},
+                **{k: float(np.nanmedian(v[window])) for k, v in values.items()},
                 "range": float(height[start : end + 1].max() - height[low]),
                 "seconds": float(t[end] - t[start]),
             }
@@ -130,7 +137,7 @@ def auc(good, bad):
 
 def main():
     clips = defaultdict(dict)
-    for path in sorted(pathlib.Path(sys.argv[1]).glob("*.npz")):
+    for path in sorted(pathlib.Path(sys.argv[1]).rglob("*.npz")):
         exercise, quality, view, person = parse(path.stem)
         if None in (quality, view, person):
             print("unreadable name:", path.stem)

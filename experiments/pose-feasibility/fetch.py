@@ -14,6 +14,7 @@ import shutil
 import sys
 import urllib.request
 import zipfile
+from collections import Counter
 
 API = "https://data.mendeley.com/public-api/datasets/kgbb3yn47p/files?folder_id=root&version=3"
 # The three archives hold the same videos, sorted in three ways.
@@ -40,8 +41,12 @@ def main():
         names = [i for i in z.infolist() if not i.is_dir()]
         chosen = [i for i in names if WANTED.search(pathlib.PurePosixPath(i.filename).name)]
         print(f"{len(names)} files, {len(chosen)} chosen")
+        same = Counter(i.CRC for i in chosen)
         for i in chosen:
-            print("FILE", i.filename, i.file_size)
+            if same[i.CRC] > 1:
+                # The same file is stored as both good and bad: its label means nothing.
+                print("DUPLICATE", i.filename)
+                continue
             # Flat names of our own: nothing in the archive decides where a file lands.
             name = re.sub(r"[^\w.-]+", "_", pathlib.PurePosixPath(i.filename).name)
             (out / name).write_bytes(z.read(i))
