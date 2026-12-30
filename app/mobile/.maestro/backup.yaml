@@ -5,6 +5,10 @@ tags:
 ---
 - runFlow: _onboard.yaml
 - tapOn: 설정
+- scrollUntilVisible:
+      element:
+          id: settings.backup
+- waitForAnimationToEnd
 - tapOn:
       id: settings.backup
 - assertVisible:

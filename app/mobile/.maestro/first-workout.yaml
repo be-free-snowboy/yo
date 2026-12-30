@@ -7,23 +7,27 @@ tags:
 - runFlow: _onboard.yaml
 - tapOn:
       id: today.start
+- extendedWaitUntil:
+      visible:
+          id: readiness.screen
+      timeout: 10000
+- tapOn: 잘 잤어요
+- tapOn: 가뿐해요
+- tapOn:
+      id: readiness.check
+- tapOn:
+      id: readiness.start
 - runFlow:
       when:
-          visible:
-              id: readiness.screen
+          visible: '.*Yo.*(알림을 보내고자 합니다|Would Like to Send You Notifications).*'
       commands:
-          # The start button appears only after the three answers are checked.
-          - tapOn: 잘 잤어요
-          - tapOn: 가뿐해요
-          - tapOn:
-                id: readiness.check
-          - tapOn:
-                id: readiness.start
+          - tapOn: '^(허용|Allow)$'
 - extendedWaitUntil:
       visible:
           id: workout.screen
       timeout: 10000
 - repeat:
+      times: 40
       while:
           notVisible:
               id: summary.screen
@@ -31,15 +35,30 @@ tags:
           - runFlow:
                 when:
                     visible:
+                        id: workout.cameraPermission.byHand
+                commands:
+                    - tapOn:
+                          id: workout.cameraPermission.byHand
+          - runFlow:
+                when:
+                    visible:
                         id: workout.tap
                 commands:
                     - repeat:
                           times: 10
+                          while:
+                              visible:
+                                  id: workout.tap
                           commands:
                               - tapOn:
                                     id: workout.tap
-                    - tapOn:
-                          id: workout.complete
+                    - runFlow:
+                          when:
+                              visible:
+                                  id: workout.complete
+                          commands:
+                              - tapOn:
+                                    id: workout.complete
           - runFlow:
                 when:
                     visible:

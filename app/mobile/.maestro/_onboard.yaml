@@ -5,13 +5,7 @@ appId: com.befreesnowboy.yo
 tags:
     - subflow
 ---
-- launchApp:
-      clearState: true
-      permissions:
-          camera: deny
-          notifications: allow
-- assertVisible:
-      id: onboarding.welcome
+- runFlow: _launch.yaml
 - tapOn:
       id: onboarding.next
 - tapOn: '체력.*'

@@ -3,8 +3,7 @@ appId: com.befreesnowboy.yo
 tags:
     - safety
 ---
-- launchApp:
-      clearState: true
+- runFlow: _launch.yaml
 - tapOn:
       id: onboarding.next
 - tapOn: '재활.*'
