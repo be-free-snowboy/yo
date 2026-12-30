@@ -1,6 +1,12 @@
-import type { CountingMode, RunnerPhase } from '@yo/coach'
+import type { CountingMode, RunnerPhase, SetReview } from '@yo/coach'
 import type { RateLevel, RejectionReason, TrackingStatus } from '@yo/motion'
 import type { ExerciseId, SessionId, Target } from '@yo/domain'
+import type { CameraCoachView } from './camera-set-coach'
+
+/** How the last camera set went: shown in the rest that follows it. */
+export interface WorkoutSetReview extends SetReview {
+    readonly exerciseId: ExerciseId
+}
 
 /** What the camera and timer run screens render. */
 export interface WorkoutView {
@@ -24,6 +30,14 @@ export interface WorkoutView {
     readonly count?: number
     readonly tracking?: TrackingStatus
     readonly rateLevel?: RateLevel
+    /** The camera coach of the current set: getting ready, corrections, trouble. */
+    readonly camera?: CameraCoachView
+    /**
+     * The camera should be open: in a camera set and in the countdown or rest before one,
+     * so it is already running when the set begins. Poses are only read during the set.
+     */
+    readonly cameraOpen: boolean
+    readonly review?: WorkoutSetReview
     /**
      * Taps count this camera set: the camera fell back (10 Hz gate, rest noise) or the
      * user chose to count by hand (`countByHand`, e.g. no camera permission).
@@ -43,7 +57,7 @@ export interface WorkoutView {
     readonly completedSets: number
     readonly plannedSets: number
     readonly minimal: boolean
-    /** Exercises counted by hand because their starter template needs the trial. */
+    /** Exercises whose movement is learned in their first camera set today. */
     readonly trialRequired: readonly ExerciseId[]
     readonly finished?: {
         readonly reason: 'completed' | 'ended'

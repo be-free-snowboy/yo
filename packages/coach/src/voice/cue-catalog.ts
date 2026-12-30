@@ -1,4 +1,14 @@
 import type { Target } from '@yo/domain'
+import {
+    COACH_LINES,
+    SETUP_LINES,
+    allFormLines,
+    formClip,
+    formLine,
+    type CoachMoment,
+    type FormCue,
+    type SetupCue,
+} from './coaching-lines'
 import { nativeKorean } from './korean-numbers'
 
 export type CueKey =
@@ -16,6 +26,9 @@ export type CueKey =
     | 'cameraFallback'
     | 'paused'
     | 'resumed'
+    | 'setup'
+    | 'moment'
+    | 'form'
 
 /**
  * One spoken announcement. `text` is the full sentence (for captions and for live
@@ -59,6 +72,12 @@ export interface CueCatalog {
     cameraFallback(): VoiceCue
     paused(): VoiceCue
     resumed(): VoiceCue
+    /** How to get the whole body into the picture. */
+    setup(cue: SetupCue): VoiceCue
+    /** A fixed line of the camera coach ("좋아요. 그대로 계세요."). */
+    moment(moment: CoachMoment): VoiceCue
+    /** One correction, worded for the exercise. */
+    form(cue: FormCue, exerciseId: string): VoiceCue
     /** Every clip the given exercises and amounts need (pre-render on registration). */
     manifest(input: ManifestInput): ClipSpec[]
 }
@@ -198,6 +217,28 @@ export class KoreanCueCatalog implements CueCatalog {
         return cue('resumed', '다시 시작.', ['phrase.resumed'], 'normal')
     }
 
+    setup(key: SetupCue): VoiceCue {
+        return cue('setup', SETUP_LINES[key].say, [`setup.${key}`], 'normal')
+    }
+
+    moment(moment: CoachMoment): VoiceCue {
+        return cue(
+            'moment',
+            COACH_LINES[moment].say,
+            [`coach.${moment}`],
+            'normal'
+        )
+    }
+
+    form(key: FormCue, exerciseId: string): VoiceCue {
+        return cue(
+            'form',
+            formLine(key, exerciseId).say,
+            [formClip(key, exerciseId)],
+            'normal'
+        )
+    }
+
     manifest(input: ManifestInput): ClipSpec[] {
         const clips = new Map<string, string>()
         const add = (id: string, text: string) => clips.set(id, text)
@@ -216,6 +257,11 @@ export class KoreanCueCatalog implements CueCatalog {
         )
         add('phrase.paused', '일시정지.')
         add('phrase.resumed', '다시 시작.')
+        for (const [key, line] of Object.entries(SETUP_LINES))
+            add(`setup.${key}`, line.say)
+        for (const [key, line] of Object.entries(COACH_LINES))
+            add(`coach.${key}`, line.say)
+        for (const { id, line } of allFormLines()) add(id, line.say)
         for (const n of input.secondsLeft ?? [10])
             add(`left.${n}`, `${n}초 남았어요.`)
         for (const n of [1, 2, 3]) {

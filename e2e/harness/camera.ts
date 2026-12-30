@@ -73,6 +73,10 @@ export function wallPushUpFrames(
         .frames(startMs)
 }
 
+/** Exercises this harness can perform in front of the camera. */
+export const canPerform = (exerciseId: string) =>
+    exerciseId === 'ex.wall-push-up' || exerciseId === 'ex.step-up'
+
 /** Synthetic frames of `reps` repetitions of a camera-counted exercise. */
 export function framesFor(
     exerciseId: string,

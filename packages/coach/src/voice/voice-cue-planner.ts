@@ -1,3 +1,4 @@
+import type { CoachMoment, FormCue, SetupCue } from './coaching-lines'
 import type { ClipSpec, CueCatalog, CueSubject, VoiceCue } from './cue-catalog'
 import type { RunnerEvent, RunnerPhase } from '../session/workout-runner'
 import type { WorkoutProgram } from '../session/workout-program'
@@ -132,6 +133,23 @@ export class VoiceCuePlanner {
         return this.catalog.cameraFallback()
     }
 
+    setup(cue: SetupCue): VoiceCue {
+        return this.catalog.setup(cue)
+    }
+
+    moment(moment: CoachMoment): VoiceCue {
+        return this.catalog.moment(moment)
+    }
+
+    form(cue: FormCue, exerciseId: string): VoiceCue {
+        return this.catalog.form(cue, exerciseId)
+    }
+
+    /** "3, 2, 1" before a camera set that starts by itself at `endsAt`. */
+    handsFreeCountdown(endsAt: number): ScheduledCue[] {
+        return this.countdown(endsAt)
+    }
+
     private forPhase(
         phase: RunnerPhase,
         announceStart: boolean
@@ -158,11 +176,18 @@ export class VoiceCuePlanner {
                     ? [
                           {
                               at: phase.startedAt,
-                              cue: this.catalog.setStart(
-                                  this.subject(phase.cursor.item),
-                                  phase.cursor.set + 1,
-                                  item.dose.target
-                              ),
+                              // A camera set has not started yet: the user still gets
+                              // into place, and a "시작" now would be wrong.
+                              cue:
+                                  item.mode === 'camera'
+                                      ? this.catalog.prepare(
+                                            this.subject(phase.cursor.item)
+                                        )
+                                      : this.catalog.setStart(
+                                            this.subject(phase.cursor.item),
+                                            phase.cursor.set + 1,
+                                            item.dose.target
+                                        ),
                           },
                       ]
                     : []

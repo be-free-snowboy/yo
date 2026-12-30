@@ -1,16 +1,16 @@
 import type { TemplateDraft } from '@yo/motion'
 import {
-    MotionTemplate,
     Result,
     SetPiece,
     type Clock,
     type ExerciseId,
     type IdGenerator,
+    type MotionTemplate,
 } from '@yo/domain'
 import type { UnitOfWork } from '../ports/repositories'
-import { AppErrors } from '../shared/errors'
 import { transact } from '../shared/transaction'
 import type { Outcome, UseCase } from '../shared/use-case'
+import { storeTemplate } from './store-template'
 
 export interface SaveTemplateInput {
     readonly exerciseId: ExerciseId
@@ -50,41 +50,18 @@ export class SaveMotionTemplate implements UseCase<
     execute(input: SaveTemplateInput): Outcome<SaveTemplateResult> {
         const { uow, clock, ids } = this.deps
         return transact<SaveTemplateResult>(uow, async (repos) => {
-            const exercise = await repos.exercises.get(input.exerciseId)
-            if (!exercise)
-                return Result.err(
-                    AppErrors.notFound('exercise', input.exerciseId)
-                )
-            const latest = await repos.templates.latestFor(exercise.id)
-            const id = ids.next<'MotionTemplate'>('tpl')
-            // Only the draft's own fields: the id and version are ours to decide.
-            const d = input.draft
-            const fields = {
-                view: d.view,
-                fps: d.fps,
-                frames: d.frames,
-                signal: d.signal,
-                thresholds: d.thresholds,
-                restSide: d.restSide,
-                repMs: d.repMs,
-                refRange: d.refRange,
-            }
-            const template = latest
-                ? latest.nextVersion({ ...fields, id })
-                : MotionTemplate.create({
-                      ...fields,
-                      id,
-                      exerciseId: exercise.id,
-                      version: 1,
-                  })
-            if (!template.ok) return Result.err(template.error)
-            const counted = exercise.withMotionTemplate(template.value.id)
-            await repos.templates.save(template.value)
-            await repos.exercises.save(counted)
+            const stored = await storeTemplate(
+                repos,
+                ids,
+                input.exerciseId,
+                input.draft
+            )
+            if (!stored.ok) return Result.err(stored.error)
+            const { exercise: counted, template } = stored.value
 
-            if (!input.repsGoal) return Result.ok({ template: template.value })
+            if (!input.repsGoal) return Result.ok({ template })
             const today = clock.today()
-            const history = await repos.setPieces.historyFor(exercise.id)
+            const history = await repos.setPieces.historyFor(counted.id)
             const base = history.currentAt(today) ?? history.latest()
             const goal = base
                 ? history.revise(
@@ -119,7 +96,7 @@ export class SaveMotionTemplate implements UseCase<
                   )
             if (!goal.ok) return Result.err(goal.error)
             await repos.setPieces.save(goal.value)
-            return Result.ok({ template: template.value, goal: goal.value })
+            return Result.ok({ template, goal: goal.value })
         })
     }
 }

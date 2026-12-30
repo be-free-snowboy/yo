@@ -1,4 +1,4 @@
-import type { WorkoutView } from '@yo/application'
+import type { LiveCoaching, WorkoutView } from '@yo/application'
 import type { DomainError, Result } from '@yo/domain'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState } from 'react-native'
@@ -27,6 +27,10 @@ export interface WorkoutHandle {
     setVoice(on: boolean): void
     /** Count this workout's camera sets by tapping (e.g. camera access refused). */
     countByHand(): void
+    /** Count by camera again after it was given up on. */
+    retryCamera(): void
+    /** What the skeleton highlights now; read once per drawn frame. */
+    live(): LiveCoaching | undefined
 }
 
 /**
@@ -122,5 +126,7 @@ export function useWorkout(): WorkoutHandle {
         end: () => apply(() => workout.end()),
         setVoice: (on) => apply(() => workout.setVoice(on)),
         countByHand: () => apply(() => workout.countByHand()),
+        retryCamera: () => apply(() => workout.retryCamera()),
+        live: () => workout.live(),
     }
 }

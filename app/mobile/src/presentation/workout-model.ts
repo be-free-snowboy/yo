@@ -1,4 +1,5 @@
 import type { WorkoutView } from '@yo/application'
+import { COACH_LINES, SETUP_LINES, formLine } from '@yo/coach'
 import type { Tone } from '@yo/ui'
 import type { PoseIssue } from '../adapters/pose'
 import { ko } from '../copy/ko'
@@ -30,8 +31,18 @@ export interface CounterModel {
     /** Taps count reps (manual set, starter needing its trial, or the camera fell back). */
     readonly tapToCount: boolean
     readonly paused: boolean
+    /** The one thing the coach shows now, readable from two metres away. */
+    readonly coach?: CoachBanner
     /** Feedback for a movement the camera just did not count (trial #5, P8). */
     readonly rejectedNotice?: string
+}
+
+export interface CoachBanner {
+    readonly text: string
+    /** `guide`: get ready. `correct`: change this. `good`: it worked. */
+    readonly tone: 'guide' | 'correct' | 'good'
+    /** End of the hands-free countdown: show the seconds instead of the count. */
+    readonly startsAt?: number
 }
 
 export interface FinishedModel {
@@ -88,6 +99,7 @@ export function toWorkoutModel(
     const target = view.target?.type === 'reps' ? view.target.reps : undefined
     const tapToCount = view.mode === 'manual' || view.tapCounting === true
     const status = counterStatus(view, cameraIssue)
+    const coach = paused || tapToCount ? undefined : coachBanner(view)
     return {
         kind: 'counter',
         title,
@@ -95,6 +107,7 @@ export function toWorkoutModel(
         ...(target !== undefined ? { target } : {}),
         ...(setLabel !== undefined ? { setLabel } : {}),
         ...(status ? { status } : {}),
+        ...(coach ? { coach } : {}),
         cameraLive:
             view.mode === 'camera' &&
             !view.tapCounting &&
@@ -110,6 +123,56 @@ export function toWorkoutModel(
                           : ko.workout.rejected,
               }
             : {}),
+    }
+}
+
+function coachBanner(view: WorkoutView): CoachBanner | undefined {
+    const { camera, exerciseId } = view
+    if (!camera) return undefined
+    if (camera.message && exerciseId)
+        return camera.message.kind === 'fixed'
+            ? { text: COACH_LINES.fixed.show, tone: 'good' }
+            : {
+                  text: formLine(camera.message.cue, exerciseId).show,
+                  tone: 'correct',
+              }
+    switch (camera.stage) {
+        case 'starting':
+            return { text: ko.workout.cameraStarting, tone: 'guide' }
+        case 'recovering':
+            return { text: COACH_LINES.recovering.show, tone: 'guide' }
+        case 'framing':
+        case 'lost':
+            return {
+                text: camera.issue
+                    ? SETUP_LINES[camera.issue].show
+                    : COACH_LINES.lost.show,
+                tone: 'guide',
+            }
+        case 'hold':
+            return { text: COACH_LINES.hold.show, tone: 'guide' }
+        case 'countdown':
+            return {
+                text: COACH_LINES.hold.show,
+                tone: 'guide',
+                ...(camera.startsAt !== undefined
+                    ? { startsAt: camera.startsAt }
+                    : {}),
+            }
+        case 'learning':
+            return {
+                text: camera.learning
+                    ? ko.workout.learning(
+                          camera.learning.seen,
+                          camera.learning.target
+                      )
+                    : COACH_LINES.learn.show,
+                tone: 'guide',
+            }
+        case 'active':
+        case 'suspended':
+        case 'tapping':
+            return undefined
     }
 }
 
@@ -147,7 +210,8 @@ function counterStatus(
         view.trialRequired.includes(view.exerciseId)
     )
         return { message: ko.workout.trial, tone: 'info' }
-    if (view.mode !== 'camera') return undefined
+    // The coach's own line says what to do; a second notice would compete with it.
+    if (view.mode !== 'camera' || view.camera) return undefined
     if (view.tracking === 'outOfFrame')
         return { message: ko.workout.tracking.outOfFrame, tone: 'warning' }
     if (view.rateLevel === 'degraded')

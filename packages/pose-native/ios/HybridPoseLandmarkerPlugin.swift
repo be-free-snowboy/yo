@@ -39,6 +39,9 @@ final class HybridPoseLandmarkerPlugin: HybridPoseLandmarkerPluginSpec {
   /// Why the landmarker could not be created (kept so a missing model is not
   /// searched for on every frame).
   private var loadFailure: RawStatus?
+  /// When a failed load may be tried again (system uptime, seconds).
+  private var retryLoadAt: TimeInterval = 0
+  private static let loadRetrySeconds: TimeInterval = 2
   /// A frame is being processed; frames arriving meanwhile are dropped.
   private var inFlight = false
   /// MediaPipe VIDEO mode needs strictly increasing timestamps.
@@ -145,7 +148,11 @@ final class HybridPoseLandmarkerPlugin: HybridPoseLandmarkerPluginSpec {
   /// Returns `nil` when the landmarker is ready.
   private func loadLocked() -> RawStatus? {
     if landmarker != nil { return nil }
-    if let loadFailure { return loadFailure }
+    // A failure is remembered for a moment only: loading can fail once under memory pressure,
+    // and must not switch pose counting off until the app is restarted.
+    let now = ProcessInfo.processInfo.systemUptime
+    if let loadFailure, now < retryLoadAt { return loadFailure }
+    retryLoadAt = now + Self.loadRetrySeconds
     guard let path = Bundle.main.path(forResource: Self.modelName, ofType: Self.modelExtension) else {
       loadFailure = .modelMissing
       return .modelMissing
@@ -161,6 +168,7 @@ final class HybridPoseLandmarkerPlugin: HybridPoseLandmarkerPluginSpec {
     options.shouldOutputSegmentationMasks = false
     do {
       landmarker = try PoseLandmarker(options: options)
+      loadFailure = nil
       lastMediaPipeTimestampMs = -1
       return nil
     } catch {

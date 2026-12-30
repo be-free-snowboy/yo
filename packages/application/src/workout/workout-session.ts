@@ -26,14 +26,15 @@ import {
     type IdGenerator,
     type MotionTemplate,
     type SessionId,
+    type UserProfile,
     type Weekday,
 } from '@yo/domain'
 import {
-    CameraSetTracker,
     InferenceRateMonitor,
     type CameraSetOptions,
     type PoseFrame,
     type RejectionReason,
+    type TemplateDraft,
     type TrackerEvent,
 } from '@yo/motion'
 import {
@@ -44,11 +45,12 @@ import type { AudioCuePlayer } from '../ports/audio'
 import type { KeepAwake } from '../ports/keep-awake'
 import type { LiveActivity } from '../ports/live-activity'
 import type { NotificationScheduler } from '../ports/notifications'
-import type { PoseSource } from '../ports/pose'
+import type { PoseSource, PoseSourceStatus } from '../ports/pose'
 import type { Repositories, UnitOfWork } from '../ports/repositories'
 import { ApplicationError, AppErrors } from '../shared/errors'
 import { SessionProgramComposer } from '../shared/session-program'
 import { SettingKeys } from '../shared/setting-keys'
+import { storeTemplate } from '../enrollment/store-template'
 import type { Outcome } from '../shared/use-case'
 import {
     moveWorkoutDate,
@@ -64,8 +66,17 @@ import {
     type JournalItem,
     type WorkoutJournal,
 } from './workout-journal'
+import {
+    CameraSetCoach,
+    type CoachStep,
+    type LiveCoaching,
+} from './camera-set-coach'
 import { SetProgresses, type SetProgress } from './set-progress'
-import type { WorkoutChange, WorkoutView } from './workout-view'
+import type {
+    WorkoutChange,
+    WorkoutSetReview,
+    WorkoutView,
+} from './workout-view'
 
 export interface StartWorkoutRequest {
     readonly cameraAvailable: boolean
@@ -123,7 +134,8 @@ export const REJECTION_NOTICE_MS = 4000
 
 interface CameraSet {
     readonly cursor: Cursor
-    readonly tracker: CameraSetTracker
+    readonly exerciseId: ExerciseId
+    readonly coach: CameraSetCoach
     readonly target: number
     /** The last movement the camera did not count in this set (P8). */
     rejected:
@@ -148,15 +160,27 @@ interface Active {
     handCounting: boolean
     readonly usesCamera: boolean
     readonly trialRequired: readonly ExerciseId[]
-    readonly templates: ReadonlyMap<ExerciseId, MotionTemplate>
-    /** Shared by every camera set so the 10 Hz gate's fallback persists. */
+    readonly templates: Map<ExerciseId, MotionTemplate>
+    /** Shared by every camera set, so a slow phone is not re-learnt in each one. */
     readonly rateMonitor: InferenceRateMonitor
+    /** Rehabilitation or a sore area: the coach never pushes for more range. */
+    readonly gentle: boolean
+    /** Sets in which the camera was given another chance after a fallback. */
+    cameraRetries: number
+    /** How the last camera set went, shown in the rest after it. */
+    lastReview: WorkoutSetReview | undefined
     camera: CameraSet | undefined
     manual: ManualSet | undefined
     poseRunning: boolean
     liveStarted: boolean
     finished?: Extract<RunnerEvent, { type: 'finished' }>
 }
+
+/**
+ * After a fallback the camera is tried again in this many later sets. A phone that is too
+ * slow stays with taps after that; the user can still ask for the camera (`retryCamera`).
+ */
+const MAX_CAMERA_RETRIES = 2
 
 const sameCursor = (a: Cursor, b: Cursor) =>
     a.item === b.item && a.set === b.set
@@ -174,8 +198,9 @@ const sameCursor = (a: Cursor, b: Cursor) =>
  * - **Never touched (P1).** Voice cues are scheduled ahead, set-end notifications and
  *   the Live Activity are re-planned after every change, and camera sets start and stop
  *   by themselves (`CameraSetTracker`).
- * - **Safety.** Readiness lowers today's dose (never the goal); a starter template that
- *   has not passed its 5-rep trial never counts reps by camera.
+ * - **Safety.** Readiness lowers today's dose (never the goal). A generic starter template
+ *   never counts reps: the first camera set of an exercise learns the user's own movement
+ *   and counts with that (`CameraSetCoach`).
  *
  * All operations are serialized, so frames, ticks and taps cannot interleave writes.
  */
@@ -262,7 +287,7 @@ export class WorkoutSessionService {
             // The 10 Hz gate judges a running camera only: a pause (the camera is off)
             // must not look like a stalled camera.
             if (a.camera && a.runner.phase.kind === 'work')
-                this.onTrackerEvents(a, a.camera, a.camera.tracker.tick(now))
+                this.onCoachStep(a, a.camera, a.camera.coach.tick(now))
             if (events.length > 0) await this.apply(a, events, now, false)
             return Result.ok(this.render(a, now))
         })
@@ -315,7 +340,7 @@ export class WorkoutSessionService {
                 this.onTrackerEvents(
                     a,
                     a.camera,
-                    a.camera.tracker.adjust(delta, now)
+                    a.camera.coach.counter.adjust(delta, now)
                 )
             } else if (a.manual) {
                 a.manual.count = Math.max(0, a.manual.count + delta)
@@ -336,7 +361,11 @@ export class WorkoutSessionService {
             if (!a) return Result.err(notRunning())
             const now = this.deps.clock.now()
             if (a.camera) {
-                this.onTrackerEvents(a, a.camera, a.camera.tracker.tap(now))
+                this.onTrackerEvents(
+                    a,
+                    a.camera,
+                    a.camera.coach.counter.tap(now)
+                )
                 return Result.ok(this.render(a, now))
             }
             const manual = a.manual
@@ -423,6 +452,47 @@ export class WorkoutSessionService {
         })
     }
 
+    /**
+     * Counts by camera again after it was given up on, or after the user had chosen taps.
+     * The repetitions counted so far stay.
+     */
+    retryCamera(): Outcome<WorkoutView> {
+        return this.serial(async () => {
+            const a = this.active
+            if (!a) return Result.err(notRunning())
+            const now = this.deps.clock.now()
+            if (a.session.isFinished) return Result.ok(this.render(a, now))
+            a.rateMonitor.rearm()
+            a.cameraRetries = 0
+            this.deps.pose.retry?.()
+            if (a.handCounting) {
+                const { manual } = a
+                a.handCounting = false
+                a.journal = { ...a.journal, handCounting: false }
+                await this.persist(a)
+                await this.syncCounting(a)
+                if (
+                    manual &&
+                    a.camera &&
+                    sameCursor(manual.cursor, a.camera.cursor)
+                )
+                    for (let i = 0; i < manual.count; i++)
+                        a.camera.coach.counter.tap(now)
+            }
+            a.camera?.coach.revive(now)
+            this.notify(a, now)
+            return Result.ok(this.render(a, now))
+        })
+    }
+
+    /** What the skeleton and depth gauge draw now; read once per camera frame. */
+    live(): LiveCoaching | undefined {
+        const a = this.active
+        return a?.camera && a.runner.phase.kind === 'work'
+            ? a.camera.coach.live()
+            : undefined
+    }
+
     /** Skips the countdown or the rest, or ends a timed set early. */
     skip(): Outcome<WorkoutView> {
         return this.simple('skip', (r, now) => r.skip(now))
@@ -504,6 +574,7 @@ export class WorkoutSessionService {
             journal,
             runner,
             voice: profile.voiceEnabled,
+            gentle: isGentle(profile),
             trialRequired: composed.trialRequired,
             templates: await this.templatesFor(program.value.items),
         })
@@ -551,6 +622,7 @@ export class WorkoutSessionService {
             journal: restored.journal,
             runner,
             voice: journal.voice ?? profile?.voiceEnabled ?? true,
+            gentle: profile ? isGentle(profile) : true,
             trialRequired: [],
             templates: await this.templatesFor(program.items),
         })
@@ -647,8 +719,9 @@ export class WorkoutSessionService {
         journal: WorkoutJournal
         runner: WorkoutRunner
         voice: boolean
+        gentle: boolean
         trialRequired: readonly ExerciseId[]
-        templates: ReadonlyMap<ExerciseId, MotionTemplate>
+        templates: Map<ExerciseId, MotionTemplate>
     }): Active {
         const program = input.runner.program
         const a: Active = {
@@ -661,6 +734,8 @@ export class WorkoutSessionService {
             usesCamera: program.items.some((i) => i.mode === 'camera'),
             rateMonitor: new InferenceRateMonitor(this.options.camera.rate),
             handCounting: false,
+            cameraRetries: 0,
+            lastReview: undefined,
             camera: undefined,
             manual: undefined,
             poseRunning: false,
@@ -683,7 +758,7 @@ export class WorkoutSessionService {
         return out
     }
 
-    /** The program as it was started; camera items without a calibrated template fall back to manual. */
+    /** The program as it was started; camera items without a template fall back to manual. */
     private async rebuild(
         journal: WorkoutJournal
     ): Promise<WorkoutProgram | undefined> {
@@ -698,7 +773,7 @@ export class WorkoutSessionService {
                 const template = exercise.motionTemplateId
                     ? await repos.templates.get(exercise.motionTemplateId)
                     : undefined
-                if (!template || template.isStarter()) mode = 'manual'
+                if (!template) mode = 'manual'
             }
             items.push({
                 exercise,
@@ -876,7 +951,7 @@ export class WorkoutSessionService {
             item?.mode === 'camera' && a.handCounting ? 'manual' : item?.mode
         if (mode === 'manual' && cursor && a.camera) {
             if (sameCursor(a.camera.cursor, cursor)) {
-                const counted = a.camera.tracker.result()
+                const counted = a.camera.coach.counter.result()
                 a.manual = {
                     cursor,
                     count: counted.achieved,
@@ -889,17 +964,29 @@ export class WorkoutSessionService {
             if (!a.camera || !sameCursor(a.camera.cursor, cursor)) {
                 const template = a.templates.get(item.exercise.id)
                 const target = this.targetReps(a, cursor) ?? 0
+                if (
+                    a.rateMonitor.currentLevel === 'fallback' &&
+                    a.cameraRetries < MAX_CAMERA_RETRIES
+                ) {
+                    a.cameraRetries += 1
+                    a.rateMonitor.rearm()
+                    this.deps.pose.retry?.()
+                }
                 if (template)
                     a.camera = {
                         cursor,
+                        exerciseId: item.exercise.id,
                         target,
                         rejected: undefined,
-                        tracker: new CameraSetTracker(
+                        coach: new CameraSetCoach({
+                            exerciseId: item.exercise.id,
                             template,
                             target,
-                            this.options.camera,
-                            { rateMonitor: a.rateMonitor }
-                        ),
+                            planner: a.planner,
+                            rateMonitor: a.rateMonitor,
+                            camera: this.options.camera,
+                            gentle: a.gentle,
+                        }),
                     }
             }
         } else {
@@ -916,7 +1003,7 @@ export class WorkoutSessionService {
             a.poseRunning = true
             // Inference was off (rest, pause): the gate measures from now (fallback stays).
             a.rateMonitor.reset()
-            await this.deps.pose.start(this.onFrame)
+            await this.deps.pose.start(this.onFrame, this.onPoseStatus)
         } else if (!wantPose && a.poseRunning) {
             a.poseRunning = false
             await this.deps.pose.stop()
@@ -928,21 +1015,62 @@ export class WorkoutSessionService {
         const a = this.active
         const camera = a?.camera
         if (!a || !camera || a.runner.phase.kind !== 'work') return
-        this.onTrackerEvents(a, camera, camera.tracker.ingest(frame))
+        this.onCoachStep(a, camera, camera.coach.onFrame(frame))
+    }
+
+    private readonly onPoseStatus = (status: PoseSourceStatus): void => {
+        const a = this.active
+        const camera = a?.camera
+        if (!a || !camera) return
+        this.onCoachStep(
+            a,
+            camera,
+            camera.coach.onStatus(status, this.deps.clock.now())
+        )
+    }
+
+    private onCoachStep(a: Active, camera: CameraSet, step: CoachStep): void {
+        if (step.learned) {
+            const draft = step.learned
+            this.background(
+                this.serial(() => this.saveLearned(a, camera.exerciseId, draft))
+            )
+        }
+        if (a.voice && step.countdown !== undefined) {
+            const { countdown } = step
+            this.background(
+                countdown === null
+                    ? this.deps.audio.cancelScheduled()
+                    : this.deps.audio.schedule(countdown)
+            )
+        }
+        if (step.events.length > 0 || step.cues.length > 0)
+            this.onTrackerEvents(a, camera, step.events, step.cues)
+        else if (step.changed) this.notify(a, this.deps.clock.now())
+    }
+
+    /** Keeps the movement learned in the first set, so the next set counts at once. */
+    private async saveLearned(
+        a: Active,
+        exerciseId: ExerciseId,
+        draft: TemplateDraft
+    ): Promise<void> {
+        const stored = await this.deps.uow.run((repos) =>
+            storeTemplate(repos, this.deps.ids, exerciseId, draft)
+        )
+        if (!stored.ok) throw stored.error
+        a.templates.set(exerciseId, stored.value.template)
     }
 
     private onTrackerEvents(
         a: Active,
         camera: CameraSet,
-        events: readonly TrackerEvent[]
+        events: readonly TrackerEvent[],
+        coaching: readonly VoiceCue[] = []
     ): void {
-        if (events.length === 0) return
+        if (events.length === 0 && coaching.length === 0) return
         const cues: VoiceCue[] = []
         let stopped = false
-        const outOfFrame = () => {
-            if (!cues.some((c) => c.key === 'outOfFrame'))
-                cues.push(a.planner.outOfFrame())
-        }
         for (const event of events) {
             if (event.type === 'rep' || event.type === 'adjusted')
                 cues.push(...a.planner.forRep(event.count, camera.target))
@@ -950,8 +1078,6 @@ export class WorkoutSessionService {
                 cues.push(...a.planner.forRep(event.count, camera.target))
             if (event.type === 'adjusted' && event.delta === 1)
                 camera.rejected = undefined
-            if (event.type === 'status' && event.status === 'outOfFrame')
-                outOfFrame()
             // A movement the camera did not count is never dropped silently (P8): the
             // screen offers +1, and "화면 안으로 들어와 주세요" when it was out of frame.
             // A lone, unconfirmed first rep is left out: it is most often noise while the
@@ -959,12 +1085,10 @@ export class WorkoutSessionService {
             if (
                 event.type === 'rejected' &&
                 event.reason !== 'unconfirmed' &&
-                camera.tracker.isActive &&
-                !camera.tracker.isTapCounting
-            ) {
+                camera.coach.counter.isActive &&
+                !camera.coach.counter.isTapCounting
+            )
                 camera.rejected = { reason: event.reason, at: event.at }
-                if (event.reason === 'outOfFrame') outOfFrame()
-            }
             if (event.type === 'targetReached')
                 cues.push(a.planner.targetReached())
             if (
@@ -974,6 +1098,8 @@ export class WorkoutSessionService {
                 cues.push(a.planner.cameraFallback())
             if (event.type === 'stopped') stopped = true
         }
+        // The number first, then what to change: a coach counts, and then comments.
+        cues.push(...coaching)
         if (a.voice && cues.length > 0)
             this.background(this.deps.audio.playNow(cues))
         if (
@@ -1017,7 +1143,12 @@ export class WorkoutSessionService {
         override: number | undefined
     ): SetOutcome | undefined {
         if (a.camera) {
-            const tracker = a.camera.tracker
+            const tracker = a.camera.coach.counter
+            const review = a.camera.coach.review
+            a.lastReview =
+                review.reps > 0
+                    ? { ...review, exerciseId: a.camera.exerciseId }
+                    : undefined
             tracker.stop(now)
             const counted = tracker.result()
             const achieved = override ?? counted.achieved
@@ -1097,19 +1228,28 @@ export class WorkoutSessionService {
             ...(snap.progress !== undefined ? { progress: snap.progress } : {}),
             ...(counting
                 ? {
-                      count: counting.tracker.count,
-                      tracking: counting.tracker.trackingStatus,
-                      rateLevel: counting.tracker.rateLevel,
-                      tapCounting: counting.tracker.isTapCounting,
+                      count: counting.coach.counter.count,
+                      tracking: counting.coach.counter.trackingStatus,
+                      rateLevel: counting.coach.counter.rateLevel,
+                      tapCounting: counting.coach.counter.isTapCounting,
+                      camera: counting.coach.view(now),
                       ...(counting.rejected &&
                       now - counting.rejected.at < REJECTION_NOTICE_MS &&
-                      !counting.tracker.isTapCounting
+                      !counting.coach.counter.isTapCounting
                           ? { rejected: counting.rejected }
                           : {}),
                   }
                 : {}),
             ...(manual ? { count: manual.count } : {}),
             ...(manual && item?.mode === 'camera' ? { tapCounting: true } : {}),
+            cameraOpen:
+                item?.mode === 'camera' &&
+                !a.handCounting &&
+                snap.phase !== 'paused' &&
+                snap.phase !== 'finished',
+            ...(snap.phase === 'rest' && a.lastReview
+                ? { review: a.lastReview }
+                : {}),
             voice: a.voice,
             completedSets: snap.completedSets,
             plannedSets: snap.plannedSets,
@@ -1158,7 +1298,7 @@ export class WorkoutSessionService {
     private progressOf(a: Active, now: number): SetProgress | undefined {
         const base = { version: 1 as const, sessionId: a.session.id, at: now }
         if (a.camera) {
-            const counted = a.camera.tracker.result()
+            const counted = a.camera.coach.counter.result()
             if (counted.achieved === 0) return undefined
             return {
                 ...base,
@@ -1194,6 +1334,11 @@ export class WorkoutSessionService {
         this.queue = next.catch(() => undefined)
         return next
     }
+}
+
+/** Whoever trains for rehabilitation or names a sore area sets their own range. */
+function isGentle(profile: UserProfile): boolean {
+    return profile.goal === 'rehab' || profile.soreAreas.length > 0
 }
 
 function toJournalItem(item: ProgramItem): JournalItem {

@@ -23,7 +23,7 @@ import type {
     LocalNotification,
     NotificationScheduler,
 } from '../ports/notifications'
-import type { PoseSource } from '../ports/pose'
+import type { PoseSource, PoseSourceStatus } from '../ports/pose'
 import type { SecretStore } from '../ports/secrets'
 
 /** A clock the test moves by hand, at a fixed UTC offset (default Seoul, +9 h). */
@@ -177,6 +177,8 @@ export class RecordingKeepAwake implements KeepAwake {
 /** A camera the test feeds frame by frame. */
 export class ManualPoseSource implements PoseSource {
     private listener: ((frame: PoseFrame) => void) | undefined
+    private onStatus: ((status: PoseSourceStatus) => void) | undefined
+    retries = 0
     starts = 0
     stops = 0
 
@@ -184,14 +186,28 @@ export class ManualPoseSource implements PoseSource {
         return this.listener !== undefined
     }
 
-    async start(onFrame: (frame: PoseFrame) => void): Promise<void> {
+    async start(
+        onFrame: (frame: PoseFrame) => void,
+        onStatus?: (status: PoseSourceStatus) => void
+    ): Promise<void> {
         this.starts++
         this.listener = onFrame
+        this.onStatus = onStatus
+    }
+
+    /** What the camera's supervisor would report. */
+    report(status: PoseSourceStatus): void {
+        this.onStatus?.(status)
+    }
+
+    retry(): void {
+        this.retries++
     }
 
     async stop(): Promise<void> {
         this.stops++
         this.listener = undefined
+        this.onStatus = undefined
     }
 
     /** Delivers frames while running; returns how many were delivered. */

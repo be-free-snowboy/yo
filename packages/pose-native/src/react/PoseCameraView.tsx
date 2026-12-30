@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import {
     AppState,
     Pressable,
@@ -13,11 +13,9 @@ import {
     CommonResolutions,
     useFrameOutput,
     type Frame,
-    type InterruptionReason,
 } from 'react-native-vision-camera'
 import { scheduleOnRN } from 'react-native-worklets'
-import { defaultPoseBus } from '../core/pose-source'
-import { readinessFromRaw } from '../core/pose-issue'
+import { defaultCameraSupervisor, defaultPoseBus } from '../core/pose-source'
 import { describePoseIssue, POSE_CAMERA_TEXT } from '../core/strings'
 import { usePoseCameraState } from './hooks'
 import { usePoseCameraPermission } from './permission'
@@ -26,25 +24,37 @@ import { getPosePlugin } from './pose-plugin'
 export interface PoseCameraViewProps {
     readonly style?: StyleProp<ViewStyle>
     readonly testID?: string
+    /**
+     * Keep the camera open although no pose source is started: before the first set and in
+     * the rests of a camera workout. Opening it takes a second or two, and doing that in
+     * every set was the moment it could fail.
+     */
+    readonly warm?: boolean
 }
 
 const bus = defaultPoseBus
+const supervisor = defaultCameraSupervisor
+
+/** How often start timeouts, frozen streams and restart waits are checked. */
+const SUPERVISE_MS = 250
 
 /** Frames are dropped on purpose while one is in flight; no console noise for it. */
 function ignoreDroppedFrame(): void {}
 
 /** Hands a native result to the frame bus on the React Native thread. */
 function deliver(raw: number[], session: number): void {
+    supervisor.onFrame(Date.now())
     bus.publish(raw, session)
 }
 
 /**
  * The front camera that feeds `createPoseSource()`.
  *
- * Mount it on the camera-workout screen. The camera is active, and the pose plugin
- * runs on its frames, only while a pose source is started — the application stops
- * the source in rest phases, so inference pauses there (thermal budget, §3). Each
- * result is delivered to the started source through the default frame bus.
+ * Mount it once for the whole camera workout. The pose plugin runs on its frames only
+ * while a pose source is started — the application stops the source in rest phases, so
+ * inference pauses there (thermal budget, §3) — while `warm` keeps the camera itself open.
+ * `CameraSupervisor` decides when the session is active and when it is built again after
+ * an error or a frozen stream; its status reaches the application through the frame bus.
  *
  * Only skeleton numbers leave the native plugin; frames are disposed right after
  * inference and never stored or sent anywhere (invariant 1).
@@ -56,28 +66,57 @@ function deliver(raw: number[], session: number): void {
  * React Native runtime uses `scheduleOnRN` from react-native-worklets:
  * https://docs.swmansion.com/react-native-worklets/docs/threading/scheduleOnRN
  */
-export function PoseCameraView({ style, testID }: PoseCameraViewProps) {
+export function PoseCameraView({
+    style,
+    testID,
+    warm = false,
+}: PoseCameraViewProps) {
     const { running, session, issue } = usePoseCameraState(bus)
     // Shared with the app's own prompt; reports the permission issues to the bus.
     const permission = usePoseCameraPermission()
-    const appActive = useAppActive()
-    const [cameraFailed, setCameraFailed] = useState(false)
     const plugin = useMemo(getPosePlugin, [])
+    const plan = useSyncExternalStore(
+        supervisor.subscribe,
+        supervisor.getPlan,
+        supervisor.getPlan
+    )
+    const wanted =
+        (running || warm) && plugin !== null && permission.status === 'granted'
 
-    // A camera that failed is tried again when the next set starts.
     useEffect(() => {
-        if (running) setCameraFailed(false)
+        supervisor.setWanted(wanted, Date.now())
+    }, [wanted])
+    useEffect(() => () => supervisor.setWanted(false, Date.now()), [])
+    useEffect(() => {
+        supervisor.setAnalysing(running, Date.now())
     }, [running, session])
-
-    // Report plugin problems to the bus (the app shows them too).
     useEffect(() => {
-        if (!plugin) {
-            bus.reportIssue('pluginUnavailable')
-            return
-        }
-        // Loads the model before the first set, so a missing model shows up early.
-        const readiness = readinessFromRaw(plugin.prepare())
-        if (readiness) bus.reportIssue(readiness)
+        // `inactive` (a banner, the control centre) does not take the camera away.
+        const apply = (state: string | null | undefined) =>
+            supervisor.setForeground(state !== 'background', Date.now())
+        apply(AppState.currentState)
+        const subscription = AppState.addEventListener('change', apply)
+        return () => subscription.remove()
+    }, [])
+    useEffect(() => {
+        if (!wanted) return
+        const timer = setInterval(
+            () => supervisor.tick(Date.now()),
+            SUPERVISE_MS
+        )
+        return () => clearInterval(timer)
+    }, [wanted])
+    useEffect(() => {
+        if (!running || !wanted) return
+        bus.reportStatus(plan.status)
+        if (plan.status === 'failed') bus.reportIssue('cameraUnavailable')
+        else if (plan.status === 'streaming')
+            bus.clearIssue('cameraUnavailable')
+    }, [plan.status, running, session, wanted])
+
+    // The model itself loads with the first frame, off the UI's thread.
+    useEffect(() => {
+        if (!plugin) bus.reportIssue('pluginUnavailable')
     }, [plugin])
 
     const onFrame = useCallback(
@@ -85,13 +124,13 @@ export function PoseCameraView({ style, testID }: PoseCameraViewProps) {
             'worklet'
             let raw: number[] | undefined
             try {
-                raw = plugin?.detect(frame)
+                if (running) raw = plugin?.detect(frame)
             } finally {
                 frame.dispose()
             }
             if (raw) scheduleOnRN(deliver, raw, session)
         },
-        [plugin, session]
+        [plugin, running, session]
     )
 
     const frameOutput = useFrameOutput({
@@ -103,28 +142,24 @@ export function PoseCameraView({ style, testID }: PoseCameraViewProps) {
         enablePhysicalBufferRotation: true,
         // Drop frames while one is in flight instead of queueing them.
         dropFramesWhileBusy: true,
+        // iOS 26 may start this output later than the preview; the coach needs it at once.
+        allowDeferredStart: false,
         onFrameDropped: ignoreDroppedFrame,
         ...(plugin ? { onFrame } : {}),
     })
     const outputs = useMemo(() => [frameOutput], [frameOutput])
 
-    const onError = useCallback(() => {
-        setCameraFailed(true)
-        bus.reportIssue('cameraUnavailable')
-    }, [])
-    const onStarted = useCallback(() => {
-        setCameraFailed(false)
-        bus.clearIssue('cameraUnavailable')
-    }, [])
-    // An interruption (another app has the camera, system pressure) keeps the camera
-    // mounted so it resumes by itself; going to the background is not a problem.
-    const onInterruptionStarted = useCallback((reason: InterruptionReason) => {
-        if (reason !== 'video-device-not-available-in-background')
-            bus.reportIssue('cameraUnavailable')
-    }, [])
-    const onInterruptionEnded = useCallback(() => {
-        bus.clearIssue('cameraUnavailable')
-    }, [])
+    const onError = useCallback(() => supervisor.onError(Date.now()), [])
+    const onStarted = useCallback(() => supervisor.onStarted(Date.now()), [])
+    // Another app or the system has the camera: the session resumes by itself.
+    const onInterruptionStarted = useCallback(
+        () => supervisor.onInterrupted(Date.now()),
+        []
+    )
+    const onInterruptionEnded = useCallback(
+        () => supervisor.onInterruptionEnded(Date.now()),
+        []
+    )
 
     const containerStyle = [styles.container, style]
     if (permission.status !== 'granted') {
@@ -138,7 +173,7 @@ export function PoseCameraView({ style, testID }: PoseCameraViewProps) {
             </View>
         )
     }
-    if (!plugin || cameraFailed) {
+    if (!plugin || (wanted && plan.status === 'failed')) {
         return (
             <View style={containerStyle} testID={testID}>
                 <Unavailable
@@ -154,11 +189,14 @@ export function PoseCameraView({ style, testID }: PoseCameraViewProps) {
             {/* Selfie view: frames stay unmirrored for the landmarker; only the preview flips. */}
             <View style={styles.mirror}>
                 <Camera
+                    key={plan.generation}
                     style={StyleSheet.absoluteFill}
                     device="front"
                     mirrorMode="off"
-                    resizeMode="contain"
-                    isActive={running && appActive}
+                    resizeMode="cover"
+                    // The interface is portrait: turning the phone must not turn frames.
+                    orientationSource="interface"
+                    isActive={plan.active}
                     outputs={outputs}
                     onError={onError}
                     onStarted={onStarted}
@@ -177,17 +215,6 @@ export function PoseCameraView({ style, testID }: PoseCameraViewProps) {
             ) : null}
         </View>
     )
-}
-
-function useAppActive(): boolean {
-    const [active, setActive] = useState(AppState.currentState === 'active')
-    useEffect(() => {
-        const subscription = AppState.addEventListener('change', (state) =>
-            setActive(state === 'active')
-        )
-        return () => subscription.remove()
-    }, [])
-    return active
 }
 
 function PermissionPrompt({

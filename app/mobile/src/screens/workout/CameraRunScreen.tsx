@@ -7,8 +7,8 @@ import {
     useLongPressGesture,
     useTheme,
 } from '@yo/ui'
+import { useEffect, useState } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
-import { PoseCameraView } from '../../adapters/pose'
 import { useScreenNotification } from '../../components/Notifications'
 import { ko } from '../../copy/ko'
 import type { WorkoutHandle } from '../../hooks/useWorkout'
@@ -18,8 +18,9 @@ import type { CounterModel } from '../../presentation/workout-model'
  * 카메라 실행 (spec): the camera preview while the pose source runs, a count half the
  * screen high, set m/n and the tracking status (인식 중 · 몸이 화면 밖 · 속도 부족). Reps
  * are counted hands-free; the big −/+ fix a miscount. When counting is by hand (no
- * calibrated template yet, or the camera fell back) the whole count area is one tap
- * target. Long-press anywhere pauses, a double long press skips. Tracking and
+ * camera, or it was given up on) the whole count area is one tap target. The camera
+ * preview and the skeleton lie behind this screen (`WorkoutScreen`), and the coach's one
+ * line is shown under the count. Long-press anywhere pauses, a double long press skips. Tracking and
  * missed-rep feedback are shown above the workout while the feedback is current.
  */
 export function CameraRunScreen({
@@ -30,6 +31,9 @@ export function CameraRunScreen({
     readonly workout: WorkoutHandle
 }) {
     const theme = useTheme()
+    // The camera was given up on (or left by choice): it can always be asked for again.
+    const canRetryCamera =
+        workout.view?.mode === 'camera' && model.tapToCount && !model.paused
     useScreenNotification(
         model.paused
             ? undefined
@@ -72,12 +76,6 @@ export function CameraRunScreen({
             }}
             testID="workout.camera"
         >
-            {model.cameraLive ? (
-                <PoseCameraView
-                    style={styles.camera}
-                    testID="workout.cameraView"
-                />
-            ) : null}
             <View style={[styles.title, { gap: theme.spacing.xs }]}>
                 <YoText
                     variant="title1"
@@ -128,7 +126,32 @@ export function CameraRunScreen({
                         </YoText>
                     </ScalePressable>
                 ) : (
-                    counter
+                    <>
+                        {model.coach?.startsAt !== undefined ? (
+                            <SetCountdown startsAt={model.coach.startsAt} />
+                        ) : (
+                            counter
+                        )}
+                        {model.coach ? (
+                            <YoText
+                                variant="largeTitle"
+                                rounded
+                                align="center"
+                                accessibilityLiveRegion="polite"
+                                style={{
+                                    color:
+                                        model.coach.tone === 'correct'
+                                            ? theme.colors.tone.warning
+                                            : model.coach.tone === 'good'
+                                              ? theme.colors.tone.success
+                                              : theme.colors.label.primary,
+                                }}
+                                testID="workout.coach"
+                            >
+                                {model.coach.text}
+                            </YoText>
+                        ) : null}
+                    </>
                 )}
             </View>
             <View style={{ padding: theme.spacing.lg, gap: theme.spacing.lg }}>
@@ -141,6 +164,15 @@ export function CameraRunScreen({
                         {ko.workout.longPressHint}
                     </YoText>
                 </RepAdjuster>
+                {canRetryCamera ? (
+                    <Button
+                        title={ko.workout.retryCamera}
+                        variant="plain"
+                        fullWidth
+                        onPress={workout.retryCamera}
+                        testID="workout.retryCamera"
+                    />
+                ) : null}
                 <Button
                     title={ko.workout.complete}
                     size="large"
@@ -154,9 +186,26 @@ export function CameraRunScreen({
     )
 }
 
+/** "3, 2, 1" of a set that starts by itself, computed from its deadline (invariant 6). */
+function SetCountdown({ startsAt }: { readonly startsAt: number }) {
+    const theme = useTheme()
+    const [now, setNow] = useState(() => Date.now())
+    useEffect(() => {
+        const timer = setInterval(() => setNow(Date.now()), 100)
+        return () => clearInterval(timer)
+    }, [])
+    return (
+        <BigCounter
+            value={Math.max(1, Math.ceil((startsAt - now) / 1000))}
+            label={ko.workout.startsIn}
+            color={theme.colors.phase.prepare}
+            testID="workout.countdown"
+        />
+    )
+}
+
 const styles = StyleSheet.create({
     fill: { flex: 1 },
-    camera: { ...StyleSheet.absoluteFill, opacity: 0.55 },
     title: { alignItems: 'center', paddingTop: 8 },
     center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
     tapArea: {

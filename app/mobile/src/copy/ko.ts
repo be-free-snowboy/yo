@@ -156,6 +156,11 @@ export const ko = {
             tracking: '인식 중',
             outOfFrame: '몸이 화면 밖이에요',
         },
+        cameraStarting: '카메라를 켜는 중',
+        learning: (seen: number, target: number) =>
+            `편하게 ${target}번 해 보세요 · ${seen}/${target}`,
+        startsIn: '초 뒤 시작',
+        retryCamera: '카메라로 다시 세기',
         slow: '속도 부족 · 카메라가 느려요',
         fallback: '카메라 카운트가 불안정해요. 화면을 탭해서 세어 주세요.',
         trial: '시험 5회 전이라 탭으로 세요',
