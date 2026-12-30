@@ -72,7 +72,7 @@ def main():
                     e = finite(s["values"][way] - s["values"]["truth"])
                     if len(e) >= 4:
                         noise.append(np.var(e, ddof=1))
-                        if i % 2 and s["kind"] in (5, 10, 15, 20):
+                        if i % 2 and s["kind"] in (5, 10, 15, 20) and np.isfinite(home):
                             shift.append(abs(np.median(e) - home))
                     if not i % 2 or i == 0:
                         continue
