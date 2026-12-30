@@ -5,6 +5,8 @@
 > one of them is wrong: fix the code or amend this document in the same change.
 > Product authority: the approved spec "홈 트레이닝 코칭 앱 MVP 스펙" (snapshot in
 > [`docs/product/mvp-spec.md`](../product/mvp-spec.md)).
+> The approved next step for motion (exercise database and live coach engine) is specified
+> in [`MY_COACH_ENGINE.md`](./MY_COACH_ENGINE.md); this document changes as it is built.
 
 ---
 

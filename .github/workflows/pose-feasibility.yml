@@ -1,0 +1,26 @@
+name: Pose feasibility
+
+# Runs the experiment of experiments/pose-feasibility on public CC BY 4.0 videos.
+# Standard runner, no secrets, nothing is uploaded but numbers.
+on:
+    workflow_dispatch:
+    pull_request:
+        paths:
+            - 'experiments/pose-feasibility/**'
+            - '.github/workflows/pose-feasibility.yml'
+
+concurrency:
+    group: pose-feasibility-${{ github.ref }}
+    cancel-in-progress: true
+
+permissions:
+    contents: read
+
+jobs:
+    evaluate:
+        runs-on: ubuntu-latest
+        timeout-minutes: 60
+        steps:
+            - uses: actions/checkout@v7
+            - name: List the dataset
+              run: python3 experiments/pose-feasibility/fetch.py videos --list
