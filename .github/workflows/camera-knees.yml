@@ -1,0 +1,56 @@
+name: Camera knees
+
+# The planted fit on real squat clips: videos are deleted with the runner, only landmarks
+# go from the reading jobs to the judging one.
+on:
+    push:
+        branches: [exp/camera-knees]
+
+concurrency:
+    group: camera-knees
+    cancel-in-progress: true
+
+permissions:
+    contents: read
+
+jobs:
+    read:
+        runs-on: ubuntu-latest
+        timeout-minutes: 40
+        strategy:
+            fail-fast: false
+            max-parallel: 3
+            matrix:
+                part: [0, 1, 2]
+        defaults:
+            run:
+                working-directory: experiments/camera-replacement
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/setup-python@v6
+              with:
+                  python-version: '3.12'
+            - run: |
+                  pip install -q -r requirements.txt
+                  sudo apt-get install -y -qq libegl1 libgles2 > /dev/null
+                  curl -sSfo model.task https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task
+                  python extract.py model.task landmarks ${{ matrix.part }} 3 squat 2>err.txt || (tail -20 err.txt; exit 1)
+            - uses: actions/upload-artifact@v5
+              with:
+                  name: squats-${{ matrix.part }}
+                  path: experiments/camera-replacement/landmarks
+                  retention-days: 5
+
+    judge:
+        needs: read
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/download-artifact@v6
+              with:
+                  path: experiments/camera-replacement/landmarks
+            - run: |
+                  pip install -q numpy==2.6.0
+                  python evaluate.py landmarks --knees
+              working-directory: experiments/camera-replacement

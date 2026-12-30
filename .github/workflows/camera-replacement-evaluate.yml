@@ -1,0 +1,121 @@
+name: Camera replacement results
+
+# Judges the landmarks that "Camera replacement" cached; run that one first.
+on:
+    push:
+        branches: [exp/camera-replacement]
+        paths:
+            [
+                experiments/camera-replacement/evaluate.py,
+                experiments/camera-replacement/measures.py,
+                .github/workflows/camera-replacement-evaluate.yml,
+            ]
+
+concurrency:
+    group: camera-replacement-results
+    cancel-in-progress: true
+
+permissions:
+    contents: read
+
+jobs:
+    evaluate:
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/cache/restore@v4
+              with:
+                  path: experiments/camera-replacement/landmarks/0
+                  key: replacement-0-${{ hashFiles('experiments/camera-replacement/extract.py', 'experiments/camera-replacement/fetch.py') }}
+                  fail-on-cache-miss: true
+            - uses: actions/cache/restore@v4
+              with:
+                  path: experiments/camera-replacement/landmarks/1
+                  key: replacement-1-${{ hashFiles('experiments/camera-replacement/extract.py', 'experiments/camera-replacement/fetch.py') }}
+                  fail-on-cache-miss: true
+            - uses: actions/cache/restore@v4
+              with:
+                  path: experiments/camera-replacement/landmarks/2
+                  key: replacement-2-${{ hashFiles('experiments/camera-replacement/extract.py', 'experiments/camera-replacement/fetch.py') }}
+                  fail-on-cache-miss: true
+            - uses: actions/cache/restore@v4
+              with:
+                  path: experiments/camera-replacement/landmarks/3
+                  key: replacement-3-${{ hashFiles('experiments/camera-replacement/extract.py', 'experiments/camera-replacement/fetch.py') }}
+                  fail-on-cache-miss: true
+            - uses: actions/cache/restore@v4
+              with:
+                  path: experiments/camera-replacement/landmarks/4
+                  key: replacement-4-${{ hashFiles('experiments/camera-replacement/extract.py', 'experiments/camera-replacement/fetch.py') }}
+                  fail-on-cache-miss: true
+            - uses: actions/cache/restore@v4
+              with:
+                  path: experiments/camera-replacement/landmarks/5
+                  key: replacement-5-${{ hashFiles('experiments/camera-replacement/extract.py', 'experiments/camera-replacement/fetch.py') }}
+                  fail-on-cache-miss: true
+            - uses: actions/cache/restore@v4
+              with:
+                  path: experiments/camera-replacement/landmarks/6
+                  key: replacement-6-${{ hashFiles('experiments/camera-replacement/extract.py', 'experiments/camera-replacement/fetch.py') }}
+                  fail-on-cache-miss: true
+            - uses: actions/cache/restore@v4
+              with:
+                  path: experiments/camera-replacement/landmarks/7
+                  key: replacement-7-${{ hashFiles('experiments/camera-replacement/extract.py', 'experiments/camera-replacement/fetch.py') }}
+                  fail-on-cache-miss: true
+            - uses: actions/cache/restore@v4
+              with:
+                  path: experiments/camera-replacement/landmarks/8
+                  key: replacement-8-${{ hashFiles('experiments/camera-replacement/extract.py', 'experiments/camera-replacement/fetch.py') }}
+                  fail-on-cache-miss: true
+            - uses: actions/cache/restore@v4
+              with:
+                  path: experiments/camera-replacement/landmarks/9
+                  key: replacement-9-${{ hashFiles('experiments/camera-replacement/extract.py', 'experiments/camera-replacement/fetch.py') }}
+                  fail-on-cache-miss: true
+            - uses: actions/cache/restore@v4
+              with:
+                  path: experiments/camera-replacement/landmarks/10
+                  key: replacement-10-${{ hashFiles('experiments/camera-replacement/extract.py', 'experiments/camera-replacement/fetch.py') }}
+                  fail-on-cache-miss: true
+            - uses: actions/cache/restore@v4
+              with:
+                  path: experiments/camera-replacement/landmarks/11
+                  key: replacement-11-${{ hashFiles('experiments/camera-replacement/extract.py', 'experiments/camera-replacement/fetch.py') }}
+                  fail-on-cache-miss: true
+            - uses: actions/cache/restore@v4
+              with:
+                  path: experiments/camera-replacement/landmarks/12
+                  key: replacement-12-${{ hashFiles('experiments/camera-replacement/extract.py', 'experiments/camera-replacement/fetch.py') }}
+                  fail-on-cache-miss: true
+            - uses: actions/cache/restore@v4
+              with:
+                  path: experiments/camera-replacement/landmarks/13
+                  key: replacement-13-${{ hashFiles('experiments/camera-replacement/extract.py', 'experiments/camera-replacement/fetch.py') }}
+                  fail-on-cache-miss: true
+            - uses: actions/cache/restore@v4
+              with:
+                  path: experiments/camera-replacement/landmarks/14
+                  key: replacement-14-${{ hashFiles('experiments/camera-replacement/extract.py', 'experiments/camera-replacement/fetch.py') }}
+                  fail-on-cache-miss: true
+            - uses: actions/cache/restore@v4
+              with:
+                  path: experiments/camera-replacement/landmarks/15
+                  key: replacement-15-${{ hashFiles('experiments/camera-replacement/extract.py', 'experiments/camera-replacement/fetch.py') }}
+                  fail-on-cache-miss: true
+            - uses: actions/cache/restore@v4
+              with:
+                  path: experiments/camera-replacement/landmarks/16
+                  key: replacement-16-${{ hashFiles('experiments/camera-replacement/extract.py', 'experiments/camera-replacement/fetch.py') }}
+                  fail-on-cache-miss: true
+            - uses: actions/cache/restore@v4
+              with:
+                  path: experiments/camera-replacement/landmarks/17
+                  key: replacement-17-${{ hashFiles('experiments/camera-replacement/extract.py', 'experiments/camera-replacement/fetch.py') }}
+                  fail-on-cache-miss: true
+            - run: |
+                  pip install -q numpy==2.6.0
+                  python evaluate.py landmarks
+                  python evaluate.py landmarks --tables
+              working-directory: experiments/camera-replacement

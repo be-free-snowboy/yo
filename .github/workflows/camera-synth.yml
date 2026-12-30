@@ -1,0 +1,63 @@
+name: Camera synth
+
+# experiments/camera-replacement on standard runners: no secrets, no personal data.
+on:
+    push:
+        branches: [exp/camera-synth]
+
+concurrency:
+    group: camera-synth
+    cancel-in-progress: true
+
+permissions:
+    contents: read
+
+jobs:
+    film:
+        runs-on: ubuntu-latest
+        timeout-minutes: 180
+        strategy:
+            fail-fast: false
+            matrix:
+                part:
+                    [
+                        0,
+                        1,
+                        2,
+                        3,
+                        4,
+                        5,
+                        6,
+                        7,
+                        8,
+                        9,
+                        10,
+                        11,
+                        12,
+                        13,
+                        14,
+                        15,
+                        16,
+                        17,
+                        18,
+                    ]
+        defaults:
+            run:
+                working-directory: experiments/camera-replacement
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/setup-python@v6
+              with:
+                  python-version: '3.12'
+            - run: |
+                  pip install -q -r requirements.txt mujoco==4.2.0
+                  sudo apt-get update -qq
+                  sudo apt-get install -y -qq libegl1 libgles2 libgl1-mesa-dri libegl-mesa0 > /dev/null
+                  curl -sSfo model.task https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task
+                  python synth.py model.task sets ${{ matrix.part }} 19 0-59 2>err.txt || (tail -20 err.txt; exit 1)
+            - if: always()
+              uses: actions/upload-artifact@v5
+              with:
+                  name: sets-${{ matrix.part }}
+                  path: experiments/camera-replacement/sets
+                  retention-days: 5
