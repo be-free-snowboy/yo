@@ -35,6 +35,36 @@ describe('PainTrafficLight', () => {
         expect(light.classify(report).light).toBe(expected)
     })
 
+    it('classifies all 2,904 combinations of pain scores, usual pain medians, and missing answers', () => {
+        const scores = Array.from({ length: 11 }, (_, n) => pain(n))
+        const mornings = [undefined, ...scores]
+        // An even number of integer readiness scores can have a half-integer median.
+        const baselines = [
+            undefined,
+            ...Array.from({ length: 21 }, (_, n) => n / 2),
+        ]
+        for (const after of scores) {
+            for (const nextMorning of mornings) {
+                for (const baseline of baselines) {
+                    const report = {
+                        after,
+                        ...(nextMorning === undefined ? {} : { nextMorning }),
+                        ...(baseline === undefined ? {} : { baseline }),
+                    }
+                    const morning = nextMorning ?? 0
+                    const red = after >= 6 || morning >= Math.min(6, after + 2)
+                    const green = after <= 2 && morning <= (baseline ?? 0)
+                    const verdict = light.classify(report)
+                    expect(verdict, JSON.stringify(report)).toMatchObject({
+                        light: red ? 'red' : green ? 'green' : 'yellow',
+                        seekAdvice: red,
+                    })
+                    expect(verdict.reason.trim()).not.toBe('')
+                }
+            }
+        }
+    })
+
     it('recommends professional advice only on red, and policies are configurable', () => {
         expect(light.classify({ after: pain(7) })).toMatchObject({
             seekAdvice: true,
