@@ -44,7 +44,7 @@
         "ts:typecheck": "tsc --noEmit -p tsconfig.json"
     },
     "dependencies": {
-        "@anthropic-ai/sdk": "1.23.0",
+        "@anthropic-ai/sdk": "1.25.0",
         "@yo/coach": "workspace:*",
         "@yo/domain": "workspace:*"
     }
